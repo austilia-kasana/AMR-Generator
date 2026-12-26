@@ -800,7 +800,7 @@ def fix_build_place(block, stats):
     return block[:tm.end()] + '\n' + add + block[tm.end():]
 
 def _pct(s):
-    """'90' -> 0.9（保留的比例）；认不出来或 0 -> None（表示不改动）"""
+    """'90' -> 0.1（保留的比例）；认不出来或 0 -> None（表示不改动）"""
     try:
         n = float(str(s).strip().rstrip('%'))
     except (TypeError, ValueError):
@@ -841,7 +841,7 @@ def discount_projects(text, stats):
     edits = []          # (开, 止, 新文本, 统计键, 旧值, 新值)
     for m in cost_re.finditer(text):
         old = int(m.group(2))
-        if old <= 0:
+        if old <= 0 or kc is None:
             continue
         # 整数运算：1000 * 0.9 在浮点下是 900.0000000000001，向上取整会变 901。
         new = -((-old * int(round(kc * 1000))) // 1000)
@@ -904,7 +904,7 @@ def _field_values(text):
         if not re.search(r'(?m)^\s*type\s*=\s*monument\s*$', blk):
             continue
         cm = re.search(r'(?m)^[ \t]*build_cost[ \t]*=[ \t]*([0-9]+)', blk)
-        tm = re.search(r'(?m)^[ \t]*time[ \t]*=[ \t]*\{[^}]*?months[ \t]*=[ \t]*([0-9]+)',
+        tm = re.search(r'(?m)^[ \t]*time[ \t]*=[ \t]*\{[^}]*?months[ \t]*=[ \t]*([0-9]+)(?![\d.])',
                        blk)
         out[m.group(1)] = (int(cm.group(1)) if cm else None,
                            int(tm.group(1)) if tm else None)

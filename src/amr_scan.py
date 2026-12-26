@@ -162,9 +162,11 @@ def active_playset_enabled_count():
 def playset_slug(name):
     """把播放集名字变成能安全当文件夹后缀的串（中文名会退化成 p+校验码）"""
     s = re.sub(r'[^0-9A-Za-z_-]+', '_', name).strip('_')[:20]
-    if s:
+    if s and s == name and s != 'generic' and not re.fullmatch('p[0-9a-f]{8}',s):
         return s
     import zlib
+    if s:
+        return s+'_'+format(zlib.crc32(name.encode('utf-8')), '08x')
     return 'p%08x' % (zlib.crc32(name.encode('utf-8')) & 0xffffffff)
 
 

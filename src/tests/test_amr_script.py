@@ -119,6 +119,29 @@ class TestBypassBranch(unittest.TestCase):
         self.assertIn('custom_trigger_tooltip', txt)
 
 
+class TestTooltipFields(unittest.TestCase):
+    def test_nested_tooltip_with_trailing_comment(self):
+        block = ('m = {\n\tcan_upgrade_trigger = {\n\t\towner = { OR = {\n'
+                 'custom_trigger_tooltip = {\n'
+                 'tooltip = heiljsf_gov_celestial_empire_tooltip\t# 天朝政体皆可\n'
+                 'government = gov_celestial_empire\n}\n'
+                 'mission_completed = tp1_missions_Shuntian\n} }\n\t}\n}\n')
+        out = S.wrap_top_level(block, 'can_upgrade_trigger', st())
+        self.assertIn(S.TT, out)
+        self.assertEqual(out.count('tooltip = heiljsf_gov_celestial_empire_tooltip'), 1)
+        self.assertIn('government = gov_celestial_empire', out)
+        self.assertIn('mission_completed = tp1_missions_Shuntian', out)
+
+    def test_inline_tooltip_keeps_adjacent_triggers(self):
+        for unwrap in (S._strip_ctt, S._unwrap_author_tt):
+            result = unwrap('custom_trigger_tooltip = { tooltip = key.1 ai = yes }')
+            self.assertEqual(result.strip(), 'ai = yes')
+
+    def test_literal_and_comment_preserved(self):
+        data = 'name = "tooltip = X" # tooltip = Y\nsome_tooltip = Z'
+        self.assertEqual(S._remove_tt_field(data), data)
+
+
 class TestWrapTopLevel(unittest.TestCase):
     """玩家旁路（= 奖励解锁）的写法。
 

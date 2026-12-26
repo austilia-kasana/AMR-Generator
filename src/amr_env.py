@@ -38,13 +38,16 @@ else:
     # 所以子文件夹改什么名字都不影响。
     _up = os.path.dirname(HERE)
     if _up and not os.path.isfile(os.path.join(HERE, 'config.txt')):
-        if (os.path.isfile(os.path.join(_up, 'config.txt'))
+        if (os.path.basename(HERE).lower() == 'src'
+                or os.path.isfile(os.path.join(_up, 'config.txt'))
                 or os.path.isfile(os.path.join(_up, 'AMR_Generator.exe'))):
             CFGDIR = _up
 
 
 def _cfg_path():
     """用户在 config.txt 里写的开关/路径。优先取 exe（或脚本）旁边那份。"""
+    if os.environ.get('AMR_PREVIEW_CONFIG') and '--preview' in sys.argv:
+        return os.environ['AMR_PREVIEW_CONFIG']
     for c in (os.path.join(CFGDIR, 'config.txt'), os.path.join(HERE, 'config.txt')):
         if os.path.isfile(c):
             return c
@@ -63,6 +66,7 @@ def _dump_log_on_error(exc_type, exc, tb):
         try:
             with open(os.path.join(_d, '生成日志.txt'), 'w', encoding='utf-8') as _fh:
                 _fh.write(body)
+            break
         except OSError:
             pass
     traceback.print_exception(exc_type, exc, tb)
@@ -83,7 +87,7 @@ def _find_doc_dir():
     cands = []
     env = os.environ.get('EU4_DOC_DIR')
     if env:
-        cands.append(env)
+        return os.path.abspath(env)
     home = os.path.expanduser('~')
     for base in (os.path.join(home, 'Documents'), os.path.join(home, 'OneDrive', 'Documents'),
                  os.path.join(home, 'OneDrive', '文档'), os.path.join(home, '文档'),
@@ -106,7 +110,7 @@ def _steam_roots():
     found = {'ws': None, 'van': None}
     cfg = _cfg_path()
     if cfg:
-        for ln in open(cfg, encoding='utf-8', errors='ignore'):
+        for ln in open(cfg, encoding='utf-8-sig', errors='ignore'):
             ln = ln.strip()
             low = ln.lower()
             if low.startswith('workshop='):

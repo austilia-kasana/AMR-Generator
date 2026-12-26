@@ -3,6 +3,7 @@ import re
 import tempfile
 import unittest
 
+import amr_testenv
 import amr_build as B
 import amr_rules as R
 import amr_script as S
@@ -72,7 +73,7 @@ class TestProcessFileMoveFallback(unittest.TestCase):
         self.assertIn('can_be_moved = yes', m2.group(0))
 
         # 块外漏网字段：raw 仍按 yes 修
-        self.assertTrue(re.search(r'(?m)^\s*can_be_moved\s*=\s*yes\s*$', out), out)
+        self.assertEqual(out.rstrip().splitlines()[-1], 'can_be_moved = yes')
 
 
 if __name__ == '__main__':

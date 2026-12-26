@@ -149,7 +149,7 @@ def take_block(path, key):
 def _save_report_dir():
     if getattr(sys, 'frozen', False):
         return os.path.dirname(os.path.abspath(sys.executable))
-    return HERE
+    return CFGDIR
 
 
 def _saves_by_time(limit=0):
@@ -328,7 +328,7 @@ def save_check_all(targets):
             continue
         b = builds[0]
         rows.append((os.path.basename(real), len(proj),
-                     ('安全：勾【%s】' % b[0][:34]) if not b[3]
+                     ('键齐全：勾【%s】' % b[0][:34]) if not b[3]
                      else '会掉 %d 件（最合适的是【%s】）' % (len(b[3]), b[0][:30])))
         if b[3]:
             bad.append((os.path.basename(real), b))
@@ -338,7 +338,7 @@ def save_check_all(targets):
         p('%-30s %6d  %s' % (nm[:28], n, note))
     p('')
     if not bad:
-        p('结论：每一份都能找到安全的那一份生成结果，放心开档。')
+        p('均有键名齐全的成品。请用备份验证地图与其他 mod。')
         _finish_save_report(lines)
         return 0
     p('下面这几份缺东西，展开说：')
@@ -401,16 +401,16 @@ def save_check(mode, savepath):
     p('存档：%s' % os.path.basename(real))
     if not proj:
         p('这个存档里一件奇观记录都没有（刚开局、还没到奇观出现的年份？）——')
-        p('没有记录就没有对不上的东西，直接开档就行。')
+        p('没有可比对记录，无法判断存档兼容性。')
         _finish_save_report(lines)
-        return 0
+        return 1
     p('存档里记着 %d 件奇观（引擎是按【定义里的键名】记账的）' % len(proj))
 
     builds = _scan_builds(proj)
     if not builds:
         p('')
         p('mod 目录里还没有本工具生成的任何一份（!AMR_ 开头的文件夹）。')
-        p('先跑一次 AMR_Generator.exe / 一键生成-源码版.bat 生成一份，再来体检。')
+        p('请在生成器内生成一份成品后再检查。')
         _finish_save_report(lines)
         return 1
 
@@ -420,12 +420,12 @@ def save_check(mode, savepath):
     for nm, d, ks, miss, co in builds:
         p('  %s' % nm)
         p('      定义 %d 件  ->  %s'
-          % (len(ks), '安全：一件都不会掉' if not miss
+          % (len(ks), '未发现缺少的奇观键' if not miss
              else '会掉 %d 件（缺定义）' % len(miss)))
     best = builds[0]
     p('')
     if not best[3]:
-        p('结论：勾选【%s】开档是安全的。' % best[0])
+        p('结论：【%s】含全部奇观键。请用备份验证地图与其他 mod。' % best[0])
         p('      （另外那几份是给别的播放集用的，勾错了才会掉奇观。）')
         _finish_save_report(lines)
         return 0
@@ -448,17 +448,8 @@ def save_check(mode, savepath):
           % len(best[4]))
         p('        得换回存档当时那版 mod，或者用 rescue 把旧写法补回来。')
 
-    if mode != 'rescue' and src:
-        p('')
-        p('要不要把缺的那些【原文搬运】过来，先让它们别消失？')
-        p('  搬来的是原样定义（不能搬、加成按原条件），只当保命用；')
-        p('  想彻底解决，还是把对应的 mod 在启动器里勾上、重跑一次生成器。')
-        try:
-            _ans = input('  补齐按 y 再回车，不补就直接回车：')
-        except (EOFError, KeyboardInterrupt):
-            _ans = ''
-        if _ans.strip().lower() in ('y', 'yes', '1', '是', '好', '要'):
-            mode = 'rescue'
+    if mode == 'check' and src:
+        p('本次只检查缺少的键，未修改存档或成品。')
 
     if mode == 'rescue' and src:
         dst = os.path.join(best[1], 'common', 'great_projects', RESCUE_FILE)

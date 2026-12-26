@@ -91,7 +91,7 @@ def find_blocks(text):
 
 
 def is_monument(block):
-    return bool(re.search(r'(?m)^\s*type\s*=\s*monument\s*$', block))
+    return bool(re.search(r'(?m)^\s*type\s*=\s*monument\s*(?:#[^\n]*)?$', block))
 
 
 WRAP_KEYS = ['can_use_modifiers_trigger', 'can_upgrade_trigger', 'keep_trigger']
@@ -413,6 +413,18 @@ def _author_tt_key(body):
     return key
 
 
+# tooltip 是显示字段。仅匹配独立赋值，跳过注释和引号中的字样。
+# 风云的天朝条件在同一行还带有 # 注释，按整行删除会在拆壳后留下非法触发器。
+_TT_FIELD = re.compile(
+    r'#[^\n]*|"(?:\\.|[^"\\])*"|'
+    r'(?P<field>(?<![\w.-])tooltip\s*=\s*(?:"(?:\\.|[^"\\])*"|[\w.-]+))'
+    r'(?=$|[\s#}])')
+
+
+def _remove_tt_field(inner):
+    return _TT_FIELD.sub(lambda m: '' if m.group('field') else m.group(), inner)
+
+
 def _unwrap_author_tt(body):
     """把作者的 custom_trigger_tooltip 外壳剥掉，只留里面的条件。
 
@@ -429,9 +441,7 @@ def _unwrap_author_tt(body):
         if e < q:
             break
         inner = body[q + 1:e]
-        # 去掉 tooltip = X 那一行（含行尾空白）
-        inner = re.sub(r'(?m)^[ \t]*tooltip[ \t]*=[ \t]*[A-Za-z_0-9.\-]+[ \t]*\r?$',
-                       '', inner)
+        inner = _remove_tt_field(inner)
         body = body[:m.start()] + inner + body[e + 1:]
     return body
 
@@ -455,8 +465,7 @@ def _strip_ctt(body):
         if e < q:
             break
         inner = out[q + 1:e]
-        inner = re.sub(r'(?m)^[ \t]*tooltip[ \t]*=[ \t]*[A-Za-z_0-9.\-]+[ \t]*\r?$',
-                       '', inner)
+        inner = _remove_tt_field(inner)
         out = out[:m.start()] + inner + out[e + 1:]
     return out
 
@@ -653,7 +662,7 @@ def inject_gate(block, key, stats):
         if not empty_inner(block[bo + 1:bc]):
             return None
         return inject_gate_at(block, bo, bc, indent, stats)
-    m = re.search(r'(?m)^([\t ]*)type[ \t]*=[ \t]*monument[ \t]*$', block)
+    m = re.search(r'(?m)^([\t ]*)type[ \t]*=[ \t]*monument[ \t]*(?:#[^\n]*)?$', block)
     if not m:
         return None
     indent = m.group(1)
@@ -702,14 +711,19 @@ def _move_locked():
     return str(MAKE_MOVE).lower() == 'ai'
 
 
+def protection(name, block):
+    return amr_policy.reason(name, block, KEEP_UNMOVABLE, MAKE_KEEP_UNMOVABLE,
+                             AUTO_PROTECT, MANUAL_PROTECT, AUTO_EXCLUDE)
+
+
 def make_movable(block, stats, name=''):
     """搬运开关。can_be_moved 是【定义层】，而且引擎不读里面的条件 ——
     没有任何写法能做到"只有玩家能搬、AI 不能"，所以只有三档：
 
-      keep（1.3 默认）can_be_moved / move_days 原样返回
+      keepcan_be_moved / move_days 原样返回
         只解除使用限制，不解除作者写好的搬运限制。
 
-      raw（老行为）can_be_moved = no -> yes
+      raw（默认）can_be_moved = no -> yes
         谁都能在省份面板里按「移动」把奇观搬走，含 AI。
 
       ai can_be_moved 一律写死 no
@@ -725,7 +739,7 @@ def make_movable(block, stats, name=''):
     # keep 只对名单外的奇观原样返回；名单内仍然强制 no（1.3 的“永远不可搬”）。
     _km = re.match(r'\s*([A-Za-z_0-9.\-]+)\s*=\s*\{', block)
     _key = name or (_km.group(1) if _km else '')
-    _keep_still = bool(MAKE_KEEP_UNMOVABLE) and _key in KEEP_UNMOVABLE
+    _keep_still = bool(protection(_key, block))
     _mode = str(MAKE_MOVE).lower()
     if _mode == 'keep' and not _keep_still:
         return block        # keep：名单外，can_be_moved 原样保留
@@ -745,7 +759,7 @@ def make_movable(block, stats, name=''):
         return new
     if re.search(r'(?m)^[\t ]*can_be_moved[ \t]*=', block):
         return block
-    m = re.search(r'(?m)^([\t ]*)type[ \t]*=[ \t]*monument[ \t]*$', block)
+    m = re.search(r'(?m)^([\t ]*)type[ \t]*=[ \t]*monument[ \t]*(?:#[^\n]*)?$', block)
     if m:
         stats['cbm_added' if not locked else 'cbm_locked'] += 1
         return (block[:m.end()] + '\n' + m.group(1) + 'can_be_moved = ' + want

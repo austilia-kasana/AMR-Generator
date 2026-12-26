@@ -7,6 +7,7 @@
 import os
 import re
 import sys
+import amr_policy
 
 from amr_env import CFGDIR, HERE, _cfg_path
 
@@ -24,8 +25,8 @@ from amr_env import CFGDIR, HERE, _cfg_path
 # 手改 config.txt 记得按 UTF-8 存（生成器也认 BOM）。
 # ======================================================================
 
-# 游戏升级大版本后，如果启动器提示版本不匹配，把这里改成 '1.38.*'
-SUPPORTED = '1.37.*'
+# EU4 1.37.5.0 的启动器按四段版本匹配。
+SUPPORTED = 'v1.37.*.*'
 TOOL_NAME = '全奇观解锁并搬迁 All Monuments Unlocked & Movable (Generator)'
 # 是否顺便生成"原版奇观版"（只含游戏本体奇观、可公开分享给没装奇观 mod 的人）。
 # 默认 False：只用生成器做按播放集定制的那一份就够了，mod 文件夹里也少一个容易搞混的文件夹。
@@ -116,11 +117,11 @@ MAKE_BUILDTIME = '90'       # 同上
 MAKE_MOVE = 'raw'           # 默认：全局解锁；要“只解使用限制”写 move=keep，要全锁写 move=ai
 # AI 搬运奇观倾向（定义层外部文件）。aimove=yes 时在产物里写
 # common/defines/zzzz_amr_ai_move.lua，把 NAI 的四个 GREAT_PROJECT_DESIRE_*
-# 归零：AI 不再想把奇观搬去首都/从附庸搬走。
+# 归零，降低 AI 搬往首都或从附庸搬走奇观的倾向。
 # 不影响玩家的 can_be_moved；想连玩家一起锁，用 move=ai。
 # ★ 1.3.5：文件名从 00_ 改成 zzzz_ —— 不同名的 defines 文件是各执行一遍、
 #   后赋值的赢，按文件名排序；00_ 前缀等于永远第一个被赋值（别人的 10_/zz_ 会盖掉我们）。
-MAKE_AI_MOVE = False        # 可选开关：aimove=yes 才写外部 defines，把 AI 搬运倾向归零
+MAKE_AI_MOVE = True         # 默认降低 AI 搬迁倾向，显式 aimove=no 保留原参数
 # ★ 2026-11-18（1.3）：通路 / 地下城类奇观【永远不可搬】，不受 move= 影响。
 #   理由：这些是"地图通路"机制（矮人隧道、升降机、妖精传送门、地下城入口），
 #   搬走会把通路断开或让地牢探索失效。原版三条运河（基尔/苏伊士/巴拿马）同理。
@@ -128,7 +129,12 @@ MAKE_AI_MOVE = False        # 可选开关：aimove=yes 才写外部 defines，�
 #   只在 move=raw（放开搬运）时生效 —— move=ai 本来就全锁。
 #   想放开某一件：把它从下面删掉。想全放开：config.txt 里写 keepunmovable=no
 MAKE_KEEP_UNMOVABLE = True
-KEEP_UNMOVABLE = frozenset((
+AUTO_PROTECT = True
+MANUAL_PROTECT = frozenset()
+AUTO_EXCLUDE = frozenset()
+DEDUPLICATE = False
+MAP_STARTS = False
+KEEP_UNMOVABLE = amr_policy.PASSES | frozenset((
     # 安本纳尔矮人地下城（anb_dwarovar_dungeons.txt，11 件）
     'runefather_maw',
     'dd_stramolgiv', 'dd_frogarsalforn', 'dd_stunveigryorth', 'dd_wytlramvar',
@@ -171,9 +177,7 @@ MAKE_UPGRADE_DEC = True
 UPGRADE_DEC_OFF_BY_TIERDEC = False   # True = 被"一键三级"默认关掉的，不是玩家自己写的 upgdec=no
 # ★ 2026-11-18（1.3）新增：**一键三级决议** —— 点一次，你名下所有奇观立刻升到三级。
 #   用户 2026-11-18 定的：免费 + 全自动（不收费、无冷却）。
-#   实现：原版自带脚本效果 set_great_project_tier_3 = { type = <键名> }，
-#   它内部对 tier 0/1/2 都有级联分支，所以【一次调用就能从 0 级直达 3 级】。
-#   决议效果体：every_owned_province 里逐个奇观 if 一下（668 个 if 块，约 100 KB）。
+#   在自有省份循环的 limit 中逐项匹配等级，0、1、2 级分别增加 3、2、1 级。
 #   不想要：config.txt 里写 maxtierdec=no 再跑一次。
 MAKE_MAX_TIER_DEC = True
 MAKE_UPGRADE_COST = '-0.9'   # 修正器写法：'0' 不动、'-0.9' = 打一折、'-1' = 免费
@@ -236,16 +240,16 @@ _CFG_KEYS = ('version', 'generic', 'only', 'package', 'multi', 'single', 'nostar
              'strictbuild', 'lockopen', 'hiddenbonus', 'alias',
              'buildcost', 'buildtime', 'move', 'aimove', 'probe', 'upgdec',
              'upgcost', 'upgtime', 'badstart', 'emptybt', 'movedays',
-             'keepunmovable', 'maxtierdec')
+             'keepunmovable', 'maxtierdec', 'autoprotect', 'protect', 'excludeauto', 'deduplicate', 'mapstarts')
 
 
 def _cfg_pct(v, dflt):
-    """'90' / '90%' -> '90'；'no' / '' / 认不出来的 -> 保持默认。
+    """'90' / '90%' -> '90'；'no' / '' -> 不减免。
 
     顺手挡掉越界和负数：只接受 0~100（100 = 完全免费）。"""
     s = v.strip().strip('"').rstrip('%').strip()
     if s.lower() in ('', 'no', 'off', 'false', 'keep'):
-        return dflt
+        return '0'
     try:
         n = float(s)
     except ValueError:
@@ -266,6 +270,7 @@ if _cfgfile:
     for _ln in open(_cfgfile, encoding='utf-8-sig', errors='ignore'):
         _k, _, _v = _ln.strip().partition('=')
         _k = _k.strip().lower()
+        _v = _v.split('#',1)[0].strip() if _k not in ('version',) else _v
         if _k not in _CFG_KEYS:
             continue            # 注释行 / 空行 / 不认识的键，一律忽略
         _CFG_SET.append(_k)
@@ -312,8 +317,24 @@ if _cfgfile:
                 MAKE_MOVE = 'keep'
             elif _mv in ('raw', 'yes', 'true', 'on', '1', 'open', 'any', 'all'):
                 MAKE_MOVE = 'raw'
-            else:
+            elif _mv in ('ai','no','false','off','0','lock','locked'):
                 MAKE_MOVE = 'ai'
+            else:
+                raise ValueError('move 只能是 raw、keep 或 ai，收到 ' + _mv)
+        elif _k == 'protect':
+            MANUAL_PROTECT = amr_policy.keys(_v)
+        elif _k == 'excludeauto':
+            AUTO_EXCLUDE = amr_policy.keys(_v)
+        elif _k in ('autoprotect','deduplicate','mapstarts'):
+            if _v.strip().lower() not in ('yes','no'):
+                raise ValueError(_k + ' 必须设置为 yes 或 no')
+            _on = _v.strip().lower() == 'yes'
+            if _k == 'autoprotect':
+                AUTO_PROTECT = _on
+            elif _k == 'deduplicate':
+                DEDUPLICATE = _on
+            else:
+                MAP_STARTS = _on
         elif _k == 'aimove':
             MAKE_AI_MOVE = _v.strip().lower() in ('yes', 'true', 'on', '1', 'zero')
 
@@ -323,16 +344,18 @@ if _cfgfile:
             MAKE_UPGRADE_DEC = not _v.strip().lower() in ('no', '0', 'false', 'off')
         elif _k == 'upgcost':
             _u = _v.strip().strip('"')
-            MAKE_UPGRADE_COST = _u if re.match(r'^-?[0-9.]+$', _u) else MAKE_UPGRADE_COST
+            MAKE_UPGRADE_COST = _u if re.fullmatch(r'-?\d+(?:\.\d+)?', _u) else MAKE_UPGRADE_COST
         elif _k == 'upgtime':
             _u = _v.strip().strip('"')
-            MAKE_UPGRADE_TIME = _u if re.match(r'^-?[0-9.]+$', _u) else MAKE_UPGRADE_TIME
+            MAKE_UPGRADE_TIME = _u if re.fullmatch(r'-?\d+(?:\.\d+)?', _u) else MAKE_UPGRADE_TIME
         elif _k == 'badstart':
             MAKE_BADSTART = not _v.strip().lower() in ('no', '0', 'false', 'off')
         elif _k == 'emptybt':
             MAKE_EMPTYBT_GUARD = not _v.strip().lower() in ('no', '0', 'false', 'off')
         elif _k == 'movedays':
             _mv = _v.strip()
+            if _mv.lower() not in ('no','off','') and not re.fullmatch(r'\d+',_mv):
+                raise ValueError('movedays 必须填写非负整数或 no')
             MAKE_MOVEDAYS = '' if _mv.lower() in ('no', 'off', '') else _mv
         elif _k == 'keepunmovable':
             MAKE_KEEP_UNMOVABLE = not _v.strip().lower() in ('no', '0', 'false', 'off')

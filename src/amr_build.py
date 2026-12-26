@@ -127,22 +127,6 @@ def process_file(src, dst, tag):
     nl = '\r\n' if crlf > (raw.count(b'\n') - crlf) else '\n'
     result = result.replace('\r\n', '\n').replace('\n', nl)
     os.makedirs(os.path.dirname(dst), exist_ok=True)
-    # ★ 保险：产物按 latin-1 写文件，所以【产物里不能出现非 latin-1 字符】。
-    #   踩过：我在生成器里写的中文注释 "AND = {   # AMR: 作者原条件…" 被拼进产物，
-    #   直接 UnicodeEncodeError 把生成器搞崩。
-    #   这里明确报出位置，方便定位（而不是抛一个裸的编码异常）。
-    try:
-        _data = result.encode('latin-1')
-    except UnicodeEncodeError as _e:
-        _bad = sorted({ch for ch in result if ord(ch) > 255})
-        raise RuntimeError(
-            '产物里出现非 latin-1 字符（生成器的注释/字符串写成中文了？）：%s；'
-            '位置 %s；上下文 %r'
-            % (['%r U+%04X' % (c, ord(c)) for c in _bad[:8]],
-               _e.start, result[max(0, _e.start - 80):_e.start + 40])) from None
-    with open(dst, 'wb') as _fh:
-        _fh.write(_data)
-
     # ---------------------------------------------------------- verification
     problems = []
     n_wrap = sum(stats['wrapped_' + k] for k in WRAP_KEYS)
@@ -195,7 +179,7 @@ def process_file(src, dst, tag):
         _mon_spans = []
         _n_out = [0]
         for _bn, _bs, _bo, _bc in find_blocks(result):
-            if _bc > _bo and is_monument(result[_bo:_bc + 1]):
+            if _bc > _bo:  # 其他类型（运河等）也不可全局替换
                 _mon_spans.append((_bo, _bc + 1))
 
         def _late_outside(m):
@@ -203,7 +187,7 @@ def process_file(src, dst, tag):
                 if _a <= m.start() < _b:
                     return m.group(0)       # 块内：保持 make_movable 的结果
             _n_out[0] += 1
-            stats['cbm_added' if not _move_locked() else 'cbm_locked'] += 1
+            stats['cbm_yes' if not _move_locked() else 'cbm_locked'] += 1
             return m.group(1) + _late_to
 
         result, _n_late = re.subn(
@@ -225,28 +209,17 @@ def process_file(src, dst, tag):
     # 所有奇观都必须带上搬运开关。两种模式各查各的：
     #   raw：全部 can_be_moved = yes（谁都能在省份面板里搬）
     #   ai ：全部 can_be_moved = no （按钮锁掉、AI 搬不了；搬运改走决议）
-    n_yes = len(re.findall(r'(?m)^[\t ]*can_be_moved[ \t]*=[ \t]*yes\b', result))
-    n_no = len(re.findall(r'(?m)^[\t ]*can_be_moved[ \t]*=[ \t]*no\b', result))
-    if _move_keep:
-        pass                    # keep：原样保留，允许 yes/no 混合，不做断言
-    elif _move_locked():
-        if n_yes or n_no < n_mon:
-            problems.append('can_be_moved 应全部为 no：yes=%d no=%d 共 %d 个奇观'
-                            % (n_yes, n_no, n_mon))
-    else:
-        # raw：普通奇观必须 yes，但 KEEP_UNMOVABLE 名单内必须仍为 no。
-        _bad_cbm = []
-        for _n, _s, _bo, _bc in find_blocks(result):
-            _b = result[_bo:_bc + 1]
-            if not is_monument(_b):
-                continue
-            _prot = bool(MAKE_KEEP_UNMOVABLE) and _n in KEEP_UNMOVABLE
-            _want = 'no' if _prot else 'yes'
-            if not re.search(r'(?m)^[\t ]*can_be_moved[\t ]*=[\t ]*' + _want + r'\b', _b):
-                _bad_cbm.append('%s 应为 %s' % (_n, _want))
-        if _bad_cbm:
-            problems.append('can_be_moved 不符合 raw/名单规则（%d 件）：%s'
-                            % (len(_bad_cbm), '、'.join(_bad_cbm[:5])))
+    for _n, _, _bo, _bc in find_blocks(result):
+        _b = result[_bo:_bc+1]
+        if not is_monument(_b):
+            continue
+        _why = protection(_n, _b)
+        if _move_keep and not _why:
+            continue
+        _want = 'no' if _why or _move_locked() else 'yes'
+        flags = re.findall(r'(?m)^[\t ]*can_be_moved[\t ]*=[\t ]*(\w+)', _b)
+        if not flags or set(flags) != {_want}:
+            problems.append('%s 搬迁开关应为 %s，实际为 %s' % (_n,_want,flags))
     # 打折：把【源文件】和【输出】逐件对一遍 —— 源里是正数的，输出里必须正好
     # 变成结果值；源里是 0 的，输出里必须还是 0（不许把原本免费的动成别的数）。
     if _pct(MAKE_BUILDCOST) is not None or _pct(MAKE_BUILDTIME) is not None:
@@ -258,9 +231,9 @@ def process_file(src, dst, tag):
                 continue
             _oc, _ot = _out_fields[_k]
             for _old, _new, _what in ((_sc, _oc, '花费'), (_st, _ot, '时间')):
-                if _old is None or _new is None or _old == _new:
+                if _old is None:
                     continue                      # 本来就没有这个键 / 没动
-                if _old == 0 or _new != _discounted(_old, _what):
+                if _new != _discounted(_old, 'cost' if _what=='花费' else 'time'):
                     _bad.append('%s 的%s %s -> %s' % (_k, _what, _old, _new))
         if _bad:
             problems.append('打折结果不对（%d 件）：%s'
@@ -272,7 +245,7 @@ def process_file(src, dst, tag):
         blk = result[bo:brace_close(result, bo) + 1]
         if not re.search(r'(?m)^\s*type\s*=\s*monument\s*$', blk):
             continue
-        if not no_start_is_hidden(blk):
+        if not MAKE_NOSTARTFIX or not no_start_is_hidden(blk):
             continue      # 有 start，或用省份标记定位（Anbennar 那种）：本来就不该动它
         bt = re.search(r'(?m)^[ \t]*build_trigger[ \t]*=[ \t]*\{', blk)
         ok = False
@@ -438,7 +411,9 @@ def process_file(src, dst, tag):
             if d >= 0:
                 # ★ "多了"一律放过（见上面那段说明：if/else 复制两份是设计如此）
                 pass
-            elif missing.get(k, 0) != -d:
+            # New guards can reuse a price or duration as a province/year token.
+            # Check actual amounts by field above and reject unexplained excess losses.
+            elif missing.get(k, 0) > -d:
                 bad_missing[k] = missing.get(k, 0)
         if bad_missing:
             if MAKE_NOSTARTFIX:
@@ -458,6 +433,22 @@ def process_file(src, dst, tag):
            stats['place_pinned'], stats['open_locked'], stats['hidden_blank'], len(problems)))
     for p in problems:
         log('   !! ' + p)
+    # ★ 保险：产物按 latin-1 写文件，所以【产物里不能出现非 latin-1 字符】。
+    #   踩过：我在生成器里写的中文注释 "AND = {   # AMR: 作者原条件…" 被拼进产物，
+    #   直接 UnicodeEncodeError 把生成器搞崩。
+    #   这里明确报出位置，方便定位（而不是抛一个裸的编码异常）。
+    try:
+        _data = result.encode('latin-1')
+    except UnicodeEncodeError as _e:
+        _bad = sorted({ch for ch in result if ord(ch) > 255})
+        raise RuntimeError(
+            '产物里出现非 latin-1 字符（生成器的注释/字符串写成中文了？）：%s；'
+            '位置 %s；上下文 %r'
+            % (['%r U+%04X' % (c, ord(c)) for c in _bad[:8]],
+               _e.start, result[max(0, _e.start - 80):_e.start + 40])) from None
+    with open(dst, 'wb') as _fh:
+        _fh.write(_data)
+
     return n_mon, types, problems
 
 

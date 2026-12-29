@@ -9,34 +9,10 @@ import collections
 import os
 import re
 
+from amr_blocks import brace_close, depth_profile, find_blocks, is_monument
 from amr_config import *
 from amr_env import log, write_text
 from amr_state import KNOWN_KEYS
-
-
-def brace_close(s, i):
-    """i points at '{'; index of the matching '}' (skips # comments and "strings")"""
-    depth, n = 0, len(s)
-    while i < n:
-        c = s[i]
-        if c == '#':
-            j = s.find('\n', i)
-            if j == -1:
-                return -1
-            i = j
-            continue
-        if c == '"':
-            j = s.find('"', i + 1)
-            if j != -1:
-                i = j
-        elif c == '{':
-            depth += 1
-        elif c == '}':
-            depth -= 1
-            if depth == 0:
-                return i
-        i += 1
-    return -1
 
 
 def _drop_commented_blocks(text):
@@ -61,37 +37,7 @@ def _drop_commented_blocks(text):
 
 
 def _brace_balance(s):
-    """返回 { } 的净差（0 = 平衡）。跳注释和字符串。"""
-    depth, n, i = 0, len(s), 0
-    while i < n:
-        c = s[i]
-        if c == '#':
-            j = s.find('\n', i)
-            i = n if j < 0 else j
-            continue
-        if c == '"':
-            j = s.find('"', i + 1)
-            i = (j + 1) if j > 0 else (i + 1)
-            continue
-        if c == '{':
-            depth += 1
-        elif c == '}':
-            depth -= 1
-        i += 1
-    return depth
-
-
-def find_blocks(text):
-    """top level 'name = {' blocks"""
-    out = []
-    for m in re.finditer(r'(?m)^([a-zA-Z_0-9._\-]+)[ \t]*=[ \t]*\{', text):
-        j = text.index('{', m.start())
-        out.append((m.group(1), m.start(), j, brace_close(text, j)))
-    return out
-
-
-def is_monument(block):
-    return bool(re.search(r'(?m)^\s*type\s*=\s*monument\s*(?:#[^\n]*)?$', block))
+    return depth_profile(s)[0]
 
 
 WRAP_KEYS = ['can_use_modifiers_trigger', 'can_upgrade_trigger', 'keep_trigger']
@@ -235,27 +181,7 @@ def _child(block, key):
 
 
 def _match_brace(text, open_pos):
-    """返回 text[open_pos] 那个 '{' 对应的 '}' 位置；不匹配返回 -1。"""
-    d, j, n = 0, open_pos, len(text)
-    while j < n:
-        c = text[j]
-        if c == '#':
-            k = text.find('\n', j)
-            if k < 0:
-                return -1
-            j = k
-        elif c == '"':
-            k = text.find('"', j + 1)
-            if k > 0:
-                j = k
-        elif c == '{':
-            d += 1
-        elif c == '}':
-            d -= 1
-            if d == 0:
-                return j
-        j += 1
-    return -1
+    return brace_close(text, open_pos)
 
 
 def _scan_blocks(text, pos):
@@ -265,16 +191,10 @@ def _scan_blocks(text, pos):
         pos += 1
     if pos >= n or text[pos] != '{':
         return None, -1, -1
-    d, j = 0, pos
-    while j < n:
-        if text[j] == '{':
-            d += 1
-        elif text[j] == '}':
-            d -= 1
-            if d == 0:
-                return text[pos + 1:j], pos, j
-        j += 1
-    return None, -1, -1
+    end = brace_close(text, pos)
+    if end < 0:
+        return None, -1, -1
+    return text[pos + 1:end], pos, end
 
 
 def _find_keyword(text, kw, start=0, any_depth=False):

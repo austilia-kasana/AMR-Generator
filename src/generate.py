@@ -102,8 +102,13 @@ if len(sys.argv) > 1:
 if _SAVEMODE:
     sys.exit(amr_saves.save_check(_SAVEMODE, _SAVEFILE))
 
-if not set(sys.argv[1:]) <= {'--preview','--build'}:
-    raise SystemExit('可用参数：--preview、--build、check 或 rescue')
+import amr_confirm
+_args=sys.argv[1:]
+_confirm=''
+if _args!=['--preview']:
+    if len(_args)!=2 or _args[0]!='--build' or not re.fullmatch(r'--confirm-output=[0-9a-f]{64}',_args[1]):
+        raise SystemExit('请先 --preview，再用 --build --confirm-output=预览给出的摘要')
+    _confirm=_args[1].split('=',1)[1]
 if MAKE_PKG:
     raise RuntimeError('请移除 package=yes，作者打包改用独立的 build.ps1，不再覆盖工具目录。')
 if not Path(DOC,'mod').is_dir() or not Path(DOC,'dlc_load.json').is_file():
@@ -1054,6 +1059,14 @@ for V in VARIANTS:
 
     _issues.extend(problems_all)
     _ready.append(Path(OUT))
+    from amr_guard import guard as _apply_guard
+    from amr_warning import write_warning as _write_warning
+    _active=os.getenv('AMR_GUARD')=='1'
+    _cn=any(os.path.basename(str(item)).lower()=='ugc_2976470733.mod' for item in enabled)
+    _write_warning(OUT,_cn)
+    _guarded=_apply_guard(Path(OUT)/'common/great_projects') if _active else 0
+    _info['candidate']={'build':'P60','ai_guard':_active,'guarded':_guarded,'warning':'zh' if _cn else 'en','save_protection':False}
+    log('P60  通用搬迁提示已加入，实验 AI 限制 %d 项，不处理旧订单。' % _guarded)
     _info['total']=total
     if V['key']=='full':
         for _unused in _info['unused']:
@@ -1067,19 +1080,37 @@ for V in VARIANTS:
 
 for _issue in _issues:
     log('!! '+_issue)
+_targets=amr_confirm.plan(DOC,_ready) if _ready else []
 if _issues:
     log('校验未通过，未更换任何成品。')
 elif PREVIEW:
+    for _path,_exists in _targets:
+        log(('替换已有  ' if _exists else '新建  ')+_path)
+    log('确认上述目标后使用 --build --confirm-output='+amr_confirm.token(_targets))
     log('预览完成，未更换任何成品。')
 else:
-    _backup=amr_release.publish(DOC,_ready)
+    if not _targets or _confirm!=amr_confirm.token(_targets):
+        raise RuntimeError('目标或覆盖状态与预览不一致，未替换成品')
+    _backup=amr_confirm.publish(DOC,_ready,_confirm,amr_release.publish)
     if _backup:
         log('旧成品备份  '+str(_backup))
     log('生成成功。请在启动器里只启用对应播放集的一份 !AMR 成品。')
-_stage.cleanup()
+committed=not PREVIEW and not _issues
+backup_path=str(_backup) if committed and _backup else None
+warnings=[]
+try:
+    _stage.cleanup()
+except OSError as exc:
+    warnings.append('临时目录清理失败 '+str(exc))
 txt='\n'.join(report)
-write_text(os.path.join(CFGDIR, '预览日志.txt' if PREVIEW else '生成日志.txt'),txt,nl='\r\n')
+try:
+    write_text(os.path.join(CFGDIR, '预览日志.txt' if PREVIEW else '生成日志.txt'),txt,nl='\r\n')
+except (OSError,UnicodeError) as exc:
+    warnings.append('日志写入失败 '+str(exc))
+if warnings:
+    txt+='\n注意  '+('成品已提交，请勿重复生成。' if committed else '未替换成品。')+' / '.join(warnings)
 if sys.stdout:
-    print(txt)
+    try:print(txt)
+    except (OSError,UnicodeError):pass
 if _issues and __name__=='__main__':
     sys.exit(2)

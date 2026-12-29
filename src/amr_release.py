@@ -88,22 +88,30 @@ def prepare(v, work, maps, use_map, dedup, log):
         info['sources'][filename]=[origin,hashlib.sha256(data).hexdigest()]
         text=data.decode('latin1')
         edits=[]
-        for name,start,bo,bc in find_blocks(text):
+        local_seen=set()
+        try:
+            blocks=find_blocks(text)
+        except ValueError as err:
+            raise ValueError(f'{filename} / {err}') from err
+        for name,start,bo,bc in blocks:
             if bc<bo:
                 raise ValueError('括号不完整 '+filename+' / '+name)
             block=text[bo:bc+1]
             if not is_monument(block):
                 continue
+            same_file=name in local_seen
+            local_seen.add(name)
             if name in seen:
-                msg=f"{name}  ·  {seen[name]} / {filename}"
+                previous=filename if same_file else seen[name]
+                msg=f"{name}  ·  {previous} / {filename}"
                 info['duplicates'].append(msg)
-                if dedup and seen[name]!=filename:
+                if dedup and not same_file:
                     edits.append((start,bc+1,''))
                     log('去重，保留前者  '+msg)
                     continue
                 conflicts.append(msg)
                 log('!! 重复定义  '+msg)
-            seen[name]=filename
+            seen.setdefault(name,filename)
             if re.search(r'\btime\s*=\s*{[^}]*\bmonths\s*=\s*\d+\.\d+\.',block):
                 log('注意  '+name+' 的月份格式异常，保留来源原值。')
             why=protection(name,block)

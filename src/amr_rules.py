@@ -27,7 +27,7 @@ _START_NOT_WANTED = re.compile(
 
 
 def _mon_key(block):
-    m = re.search(r'(?m)^([A-Za-z_0-9.\-]+)[ \t]*=[ \t]*\{', block)
+    m = re.match(r'([A-Za-z_0-9.\-]+)\s*=\s*\{', block)
     return m.group(1) if m else ''
 
 
@@ -895,18 +895,14 @@ def _discounted(old, what):
 def _field_values(text):
     """{奇观键: (build_cost, time 月数)}，没有这个键的记 None。校验用。"""
     out = {}
-    for m in re.finditer(r'(?m)^([A-Za-z_0-9._\-]+)[ \t]*=[ \t]*\{', text):
-        bo = text.index('{', m.start())
-        bc = brace_close(text, bo)
-        if bc < bo:
-            continue
+    for name, _, bo, bc in find_blocks(text):
         blk = text[bo:bc + 1]
-        if not re.search(r'(?m)^\s*type\s*=\s*monument\s*$', blk):
+        if not is_monument(blk):
             continue
         cm = re.search(r'(?m)^[ \t]*build_cost[ \t]*=[ \t]*([0-9]+)', blk)
         tm = re.search(r'(?m)^[ \t]*time[ \t]*=[ \t]*\{[^}]*?months[ \t]*=[ \t]*([0-9]+)(?![\d.])',
                        blk)
-        out[m.group(1)] = (int(cm.group(1)) if cm else None,
+        out[name] = (int(cm.group(1)) if cm else None,
                            int(tm.group(1)) if tm else None)
     return out
 

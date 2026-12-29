@@ -101,7 +101,10 @@ def process_file(src, dst, tag):
     text = raw.decode('latin-1').replace('\r\n', '\n')
     stats = collections.Counter()
     out, pos, n_mon, types = [], 0, 0, []
-    for name, s, bo, bc in find_blocks(text):
+    source_blocks = find_blocks(text)
+    for name, _, bo, bc in source_blocks:
+        if bc < bo:
+            raise ValueError('括号不完整 %s / %s' % (src, name))
         block = text[bo:bc + 1]
         out.append(text[pos:bo])
         if is_monument(block):
@@ -118,7 +121,7 @@ def process_file(src, dst, tag):
     # 下面 token 校验那边就能把旧值减掉、新值加上，依旧逐字核对，
     # 不因为打折就把整项校验放宽。
     if any(_needs_fields(text[bo:bc + 1])
-           for _n, _s, bo, bc in find_blocks(text) if bc > bo):
+           for _n, _s, bo, bc in source_blocks):
         raw_result = discount_projects(raw_result, stats)
 
     result, n_cb = strip_comment_braces(raw_result)
@@ -136,26 +139,18 @@ def process_file(src, dst, tag):
     n_new = stats['inj_new']                 # 新增一个要求键的次数（键 + 旁路）
     tt_n = n_w + n_empty + n_new
 
-    def depth_profile(s):
-        depth, neg = 0, 0
-        for ln in s.split('\n'):
-            code = re.sub(r'#[^\n]*', '', ln)
-            depth += code.count('{') - code.count('}')
-            if depth < 0:
-                neg += 1
-        return depth, neg
-
-    if depth_profile(text) != (0, 0):
-        problems.append('source depth profile broken %s' % (depth_profile(text),))
-    if depth_profile(result) != (0, 0):
-        problems.append('output depth profile broken %s' % (depth_profile(result),))
+    for label, content in [('source', text), ('output', result)]:
+        profile = depth_profile(content)
+        if profile != (0, 0):
+            problems.append('%s depth profile broken %s' % (label, profile))
     if result.count('{') != result.count('}'):
         problems.append('output braces unbalanced for the game parser (%d/%d)'
                         % (result.count('{'), result.count('}')))
-    mon_out = len(re.findall(r'(?m)^\s*type\s*=\s*monument\s*$',
-                             '\n'.join(re.sub(r'#[^\n]*', '', l) for l in result.split('\n'))))
-    if mon_out != n_mon:
-        problems.append('monument count %d != %d' % (mon_out, n_mon))
+    output_blocks = find_blocks(result)
+    out_types = [name for name, _, bo, bc in output_blocks
+                 if bc > bo and is_monument(result[bo:bc + 1])]
+    if out_types != types:
+        problems.append('monument IDs or order changed (%d vs %d)' % (len(out_types), n_mon))
     # 注：原来这里有一条『门禁数量 N != M』的文件级计数校验，2026-10-04 删除。
     # 它靠『数某个字符串出现次数』推断覆盖度，而 limit = { owner = { ai = no } }
     # 在产物里多处出现（build_trigger 玩家分支 / 补的门禁 / conditional_modifier），
@@ -178,7 +173,7 @@ def process_file(src, dst, tag):
         # 尤其是 KEEP_UNMOVABLE 里被强制 no 的奇观，绝不能被这里再改回 yes。
         _mon_spans = []
         _n_out = [0]
-        for _bn, _bs, _bo, _bc in find_blocks(result):
+        for _bn, _bs, _bo, _bc in output_blocks:
             if _bc > _bo:  # 其他类型（运河等）也不可全局替换
                 _mon_spans.append((_bo, _bc + 1))
 
@@ -194,22 +189,21 @@ def process_file(src, dst, tag):
             r'(?m)^([\t ]*can_be_moved[ \t]*=[ \t]*)' + _late_from
             + r'(?=[ \t]*(?:#|\r|$))', _late_outside, result)
         if _n_out[0]:
+            output_blocks = find_blocks(result)  # yes 和 no 长度不同，需更新偏移
             log('   (块外的 %d 行 can_be_moved = %s 也一并改掉了)'
                 % (_n_out[0], _late_from))
     # 输出里不能再有"掉在块外的判断语句"（游戏会报 Unexpected token 并丢掉它们）
     n_leak = 0
-    for m in re.finditer(r'(?m)^([A-Za-z_0-9._\-]+)[ \t]*=[ \t]*\{', result):
-        bo = result.index('{', m.start())
-        b = brace_close(result, bo)
-        blk = result[bo:b + 1]
-        if re.search(r'(?m)^\s*type\s*=\s*monument\s*$', blk):
+    for _, _, bo, bc in output_blocks:
+        blk = result[bo:bc + 1]
+        if is_monument(blk):
             n_leak += len(scan_leaked(blk))
     if n_leak:
         problems.append('还有 %d 行判断语句掉在块外（游戏会报 Unexpected token）' % n_leak)
     # 所有奇观都必须带上搬运开关。两种模式各查各的：
     #   raw：全部 can_be_moved = yes（谁都能在省份面板里搬）
     #   ai ：全部 can_be_moved = no （按钮锁掉、AI 搬不了；搬运改走决议）
-    for _n, _, _bo, _bc in find_blocks(result):
+    for _n, _, _bo, _bc in output_blocks:
         _b = result[_bo:_bc+1]
         if not is_monument(_b):
             continue
@@ -240,10 +234,9 @@ def process_file(src, dst, tag):
                             % (len(_bad), '、'.join(_bad[:5])))
     # 没有 start 的奇观必须都被补上 always = no（否则它们会在所有省份都能建）
     n_bad_st = 0
-    for m in re.finditer(r'(?m)^([A-Za-z_0-9._\-]+)[ \t]*=[ \t]*\{', result):
-        bo = result.index('{', m.start())
-        blk = result[bo:brace_close(result, bo) + 1]
-        if not re.search(r'(?m)^\s*type\s*=\s*monument\s*$', blk):
+    for name, _, bo, bc in output_blocks:
+        blk = result[bo:bc + 1]
+        if not is_monument(blk):
             continue
         if not MAKE_NOSTARTFIX or not no_start_is_hidden(blk):
             continue      # 有 start，或用省份标记定位（Anbennar 那种）：本来就不该动它
@@ -254,16 +247,15 @@ def process_file(src, dst, tag):
             ok = 'always = no' in blk[q:brace_close(blk, q)]
         if not ok:
             n_bad_st += 1
-            problems.append('奇观 %s 没有 start 却没有被禁建' % m.group(1))
+            problems.append('奇观 %s 没有 start 却没有被禁建' % name)
     if n_bad_st:
         log('   !! 共 %d 个"没有所属省份"的奇观没修好' % n_bad_st)
     # 有 start 的奇观必须都被钉回自己的省份（否则会到处都能建）
     if MAKE_STRICTBUILD:
         n_bad_pin = 0
-        for m in re.finditer(r'(?m)^([A-Za-z_0-9._\-]+)[ \t]*=[ \t]*\{', result):
-            bo = result.index('{', m.start())
-            blk = result[bo:brace_close(result, bo) + 1]
-            if not re.search(r'(?m)^\s*type\s*=\s*monument\s*$', blk):
+        for name, _, bo, bc in output_blocks:
+            blk = result[bo:bc + 1]
+            if not is_monument(blk):
                 continue
             st = re.search(r'(?m)^[ \t]*start[ \t]*=[ \t]*([0-9]+)', blk)
             if not st:
@@ -271,7 +263,7 @@ def process_file(src, dst, tag):
             if not re.search(r'(?m)^[ \t]*province_id[ \t]*=[ \t]*' + st.group(1)
                              + r'\b', blk):
                 n_bad_pin += 1
-                problems.append('奇观 %s 没被钉回省份 %s' % (m.group(1), st.group(1)))
+                problems.append('奇观 %s 没被钉回省份 %s' % (name, st.group(1)))
         if n_bad_pin:
             log('   !! 共 %d 个奇观没被钉回自己的省份' % n_bad_pin)
 

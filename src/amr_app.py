@@ -1,4 +1,5 @@
 """桌面入口。工作进程每次重新读配置，防止不同构建之间共享状态。"""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -23,7 +24,7 @@ def worker():
             data=dict(details=[],issues=['请核对存档报告'] if code else [],log=output.getvalue())
         else:
             import generate
-            data=dict(details=generate._details,issues=generate._issues,log=generate.txt)
+            data=dict(committed=generate.committed,backup=generate.backup_path,warnings=generate.warnings,targets=generate._targets,details=generate._details,issues=generate._issues,log=generate.txt)
             code=2 if generate._issues else 0
     except SystemExit as err:
         if not status:
@@ -37,10 +38,14 @@ def worker():
         data=dict(details=[],issues=[str(err)],log=log)
         code=1
     if status:
-        Path(status).write_text(json.dumps(data,ensure_ascii=False),encoding='utf-8')
+        try:
+            Path(status).write_text(json.dumps(data,ensure_ascii=False),encoding='utf-8')
+        except (OSError,UnicodeError):
+            return 21 if data.get('committed') else 22
     elif code==1:
         from amr_env import CFGDIR
-        Path(CFGDIR,'生成日志.txt').write_text(data['log'],encoding='utf-8')
+        try:Path(CFGDIR,'生成日志.txt').write_text(data['log'],encoding='utf-8')
+        except OSError:pass
     return code
 
 def command(preview):
@@ -56,20 +61,20 @@ def run_window():
     from amr_scan import active_playset
     import amr_config as cfg
     root=tk.Tk()
-    root.title('AMR  ·  全奇观解锁并搬迁')
-    root.configure(bg='#f2f5f5')
+    root.title('AMR P60 确认测试  ·  全奇观解锁并搬迁')
+    root.configure(bg='#edf2f3')
     root.option_add('*Font', ('Microsoft YaHei UI',10))
     root.option_add('*tearOff', False)
     style=ttk.Style()
     style.theme_use('clam')
-    bg='#f2f5f5'
+    bg='#edf2f3'
     ink='#18323b'
     teal='#0c706a'
     grey='#526773'
     font='Microsoft YaHei UI'
     style.configure('.',font=(font,10),background=bg,foreground=ink)
     style.configure('TNotebook',borderwidth=0)
-    style.configure('TNotebook.Tab',padding=(18,7),foreground=grey,background='#e3eaeb')
+    style.configure('TNotebook.Tab',padding=(24,11),font=(font,10,'bold'),foreground=grey,background='#dfe8e9')
     style.map('TNotebook.Tab',background=[('selected','white')],foreground=[('selected',teal)])
     for cls in ('TFrame','TLabel','TRadiobutton','TCheckbutton'):
         style.configure('Card.'+cls,background='white')
@@ -78,13 +83,20 @@ def run_window():
     style.configure('Hint.TLabel',font=(font,9),foreground=grey,background='white')
     style.configure('TButton',padding=(13,6),background='white',borderwidth=1)
     style.map('TButton',background=[('active','#e2efef')])
-    style.configure('Main.TButton',font=(font,10,'bold'),background=teal,foreground='white',borderwidth=0,padding=(21,8))
+    style.configure('Main.TButton',font=(font,11,'bold'),background=teal,foreground='white',borderwidth=0,padding=(27,12))
     style.map('Main.TButton',background=[('disabled','#829b9a'),('active','#065d58')],foreground=[('disabled','white')])
     style.configure('Treeview',rowheight=27,background='white',fieldbackground='white')
     style.map('Treeview',background=[('selected',teal)])
-    style.configure('TEntry',padding=5)
+    style.configure('TEntry',padding=6)
+    style.configure('Choice.TButton',font=(font,11,'bold'),background='#f0f5f5',foreground=ink,borderwidth=1,padding=(11,12))
+    style.map('Choice.TButton',background=[('active','#e0eeeb')])
+    style.configure('Selected.TButton',font=(font,11,'bold'),background=teal,foreground='white',borderwidth=0,padding=(11,12))
+    style.map('Selected.TButton',background=[('active','#065d58')],foreground=[('active','white')])
+    style.configure('Preview.TButton',font=(font,11,'bold'),background='#dcece9',foreground=teal,borderwidth=1,padding=(24,12))
+    style.map('Preview.TButton',background=[('active','#cee3de')])
     config=Path(CFGDIR)/'config.txt'
     mode=tk.StringVar(value=cfg.MAKE_MOVE)
+    guard=tk.BooleanVar(value=False)
     ai=tk.BooleanVar(value=cfg.MAKE_AI_MOVE)
     builtin=tk.BooleanVar(value=cfg.MAKE_KEEP_UNMOVABLE)
     auto=tk.BooleanVar(value=cfg.AUTO_PROTECT)
@@ -106,10 +118,10 @@ def run_window():
         except (OSError,KeyError,ValueError):
             current.set('请先启动一次 EU4')
     playset()
-    top=tk.Frame(root,bg=ink,padx=22,pady=13)
+    top=tk.Frame(root,bg=ink,padx=24,pady=17)
     top.pack(fill='x')
-    tk.Label(top,text='AMR',font=('Segoe UI',17,'bold'),bg=ink,fg='#ecc47d').pack(side='left')
-    tk.Label(top,text='   全奇观解锁并搬迁',font=(font,14,'bold'),bg=ink,fg='white').pack(side='left')
+    tk.Label(top,text='AMR',font=('Segoe UI',22,'bold'),bg=ink,fg='#80d4c5').pack(side='left')
+    tk.Label(top,text='   全奇观解锁并搬迁',font=(font,15,'bold'),bg=ink,fg='white').pack(side='left')
     tk.Label(top,text='  '+policy.VERSION,font=('Segoe UI',10),bg=ink,fg='#bad1d4').pack(side='left')
     tk.Label(top,textvariable=current,bg=ink,fg='white').pack(side='right')
     bottom=ttk.Frame(root,padding=(20,10,20,16))
@@ -120,10 +132,16 @@ def run_window():
         p=ttk.Frame(tabs,style='Card.TFrame',padding=(21,15))
         tabs.add(p,text=name)
         return p
-    basic=page('搬迁与升级')
-    special=page('特殊奇观')
-    advanced=page('来源与兼容')
+    basic=page('常用设置')
+    advanced_home=page('高级设置')
+    advanced_tabs=ttk.Notebook(advanced_home)
+    advanced_tabs.pack(fill='both',expand=True)
+    special=ttk.Frame(advanced_tabs,style='Card.TFrame',padding=(12,14))
+    advanced_tabs.add(special,text='特殊奇观')
+    advanced=ttk.Frame(advanced_tabs,style='Card.TFrame',padding=(12,14))
+    advanced_tabs.add(advanced,text='来源与兼容')
     results=page('检查结果')
+    guide=page('使用指引')
     def line(parent):
         ttk.Separator(parent).pack(fill='x',pady=10)
     def heading(parent,text):
@@ -138,27 +156,140 @@ def run_window():
         w=ttk.Frame(parent,style='Card.TFrame')
         w.pack(fill='x',pady=3)
         return w
-    heading(basic,'搬迁规则')
-    for val,title,desc in [('raw','开放搬迁','玩家和 AI 都可移动普通奇观，保护名单优先。'),
-                           ('keep','保留作者限制','沿用原来的移动按钮与耗时，仍放宽玩家使用条件。'),
-                           ('ai','全部禁止','同时关闭玩家和 AI 的奇观移动按钮。')]:
-        r=row(basic)
-        ttk.Radiobutton(r,variable=mode,value=val,text=title,width=15,style='Card.TRadiobutton').pack(side='left')
-        ttk.Label(r,text=desc,style='Hint.TLabel').pack(side='left')
-    line(basic)
-    heading(basic,'AI 搬迁倾向')
-    check(basic,'降低 AI 主动搬运奇观的倾向',ai)
-    hint(basic,'默认开启。将四项搬迁参数归零，保留玩家搬迁和 AI 建造、升级。仍可能发生搬迁。')
-    line(basic)
-    heading(basic,'决议与建造')
-    check(basic,'一键升到三级    免费，可重复使用。原模组的升级奖励可能触发。',tier)
-    check(basic,'升级打折决议    每次切换扣 50 杜卡特，可与一键三级同时启用。',discount)
-    r=row(basic)
-    for name,var in [('建造费用减免',cost),('建造时间减免',days)]:
-        ttk.Label(r,text=name,style='Card.TLabel').pack(side='left')
-        ttk.Entry(r,textvariable=var,width=6).pack(side='left',padx=7)
-        ttk.Label(r,text='%       ',style='Card.TLabel').pack(side='left')
-    hint(basic,'填写 0 至 100。填 0 保持原值，填 90 表示只需原来的约一成。')
+    # Common settings: real buttons bound to the existing Tk variables.
+    def card(parent):
+        w=tk.Frame(parent,bg='white',highlightbackground='#d5e1e2',highlightthickness=1,padx=14,pady=11)
+        w.pack(fill='x',pady=(0,9))
+        return w
+    def card_label(parent,text,small=False):
+        return tk.Label(parent,text=text,bg='white',fg=grey if small else ink,
+                        font=(font,9 if small else 11,'normal' if small else 'bold'),anchor='w',justify='left')
+    intro=ttk.Frame(basic,style='Card.TFrame')
+    intro.pack(fill='x',pady=(0,9))
+    ttk.Button(intro,text='第一次使用？查看指引',command=lambda:(set_slide(0),tabs.select(guide)),style='Preview.TButton').pack(side='right',padx=(10,0))
+    ttk.Label(intro,text='开始配置你的奇观规则',style='Head.TLabel',font=(font,15,'bold')).pack(anchor='w')
+    hint(intro,'选择常用设置，再预览当前播放集。特殊保护、冲突与存档检查在高级设置。')
+    moves=card(basic)
+    card_label(moves,'01  搬迁规则').pack(anchor='w')
+    choices=tk.Frame(moves,bg='white')
+    choices.pack(fill='x',pady=(9,0))
+    move_specs=[('raw','开放搬迁','玩家与 AI 可搬迁普通奇观'),
+                ('keep','保留作者限制','沿用原 MOD 的搬迁条件'),
+                ('ai','全部禁止','玩家与 AI 均不可搬迁')]
+    choice_buttons={}
+    for i,(key,title,desc) in enumerate(move_specs):
+        col=tk.Frame(choices,bg='white',padx=4)
+        col.grid(row=0,column=i,sticky='nsew')
+        choices.grid_columnconfigure(i,weight=1,uniform='move')
+        b=ttk.Button(col,text=title,command=lambda k=key:mode.set(k),style='Choice.TButton')
+        b.pack(fill='x')
+        choice_buttons[key]=b
+        card_label(col,desc,small=True).pack(anchor='center',pady=(5,0))
+    def update_mode(*_):
+        for key,b in choice_buttons.items():
+            b.configure(style='Selected.TButton' if mode.get()==key else 'Choice.TButton')
+    mode.trace_add('write',update_mode)
+    update_mode()
+    toggles=card(basic)
+    card_label(toggles,'02  决议与 AI 倾向').pack(anchor='w')
+    grid=tk.Frame(toggles,bg='white')
+    grid.pack(fill='x',pady=(7,0))
+    def toggle_cell(parent,col,title,desc,var):
+        box=tk.Frame(parent,bg='white',padx=4)
+        box.grid(row=0,column=col,sticky='nsew')
+        parent.grid_columnconfigure(col,weight=1,uniform='toggle')
+        card_label(box,title).pack(anchor='w')
+        b=ttk.Button(box,command=lambda:var.set(not var.get()),style='Choice.TButton')
+        b.pack(fill='x',pady=(5,4))
+        # Use a second-line caption to distinguish AI willingness, not a ban.
+        caption=card_label(box,desc,small=True)
+        caption.configure(wraplength=244,justify='left')
+        caption.pack(anchor='w')
+        def sync_toggle(*_):
+            b.configure(text='已开启  ·  点击关闭' if var.get() else '已关闭  ·  点击开启',
+                        style='Selected.TButton' if var.get() else 'Choice.TButton')
+        var.trace_add('write',sync_toggle)
+        sync_toggle()
+    toggle_cell(grid,0,'降低 AI 搬迁倾向','降低主动搬迁意愿；并非禁止 AI 搬迁。',ai)
+    toggle_cell(grid,1,'一键升到三级','免费、可重复；保留原 MOD 升级奖励。',tier)
+    toggle_cell(grid,2,'升级打折决议','切换支付 50 杜卡特；可与三级决议共用。',discount)
+    ttk.Checkbutton(basic,text='实验：限制 AI 异地搬迁（仅本次，可能影响其他 MOD 的增益判定）',variable=guard).pack(anchor='w')
+    ttk.Label(basic,text='搬迁确认框会显示通用警告。已有施工请先完工，旧档不自动修复。').pack(anchor='w')
+    costs=card(basic)
+    card_label(costs,'03  建造减免').pack(anchor='w')
+    costrow=tk.Frame(costs,bg='white')
+    costrow.pack(fill='x',pady=(6,0))
+    for i,(name,var) in enumerate([('费用减免',cost),('时间减免',days)]):
+        box=tk.Frame(costrow,bg='white')
+        box.grid(row=0,column=i,sticky='ew',padx=(0,12))
+        costrow.grid_columnconfigure(i,weight=1,uniform='discount')
+        card_label(box,name).pack(side='left',padx=(0,8))
+        ttk.Entry(box,textvariable=var,width=6).pack(side='left')
+        card_label(box,'%',small=True).pack(side='left',padx=(4,6))
+        for pct in ('0','50','90'):
+            ttk.Button(box,text=pct+'%',command=lambda v=var,n=pct:v.set(n),width=4).pack(side='left',padx=2)
+    card_label(costs,'0% 保持原值；90% 表示只需原来的约一成。可直接输入 0–100 的数字。',small=True).pack(anchor='w',pady=(6,0))
+    # Optional screenshot walk-through; real controls on other pages remain unchanged.
+    guide_intro=ttk.Frame(guide,style='Card.TFrame')
+    guide_intro.pack(fill='x',pady=(0,8))
+    ttk.Label(guide_intro,text='第一次使用 AMR？  ·  五张真实操作图，手动翻页',style='Head.TLabel',font=(font,12,'bold')).pack(anchor='w')
+    steps=[
+        ('准备播放集','在启动器选好本次 MOD，启动 EU4 到主菜单，退出游戏和启动器。'),
+        ('选择常用规则','选择搬迁方式、AI 倾向、升级决议与减免。保护规则在高级设置。'),
+        ('先预览检查','核对播放集、奇观数量、保护和冲突。设置或播放集变更后请重新预览。'),
+        ('生成 MOD','预览通过再生成，看到生成成功才继续。旧成品有备份；存档请另备份。'),
+        ('启用对应成品','重新打开启动器，保留来源 MOD，只启用本次对应的一份 !AMR 成品。'),
+    ]
+    art_dir=Path(__file__).resolve().parent/'tutorial'
+    slide_images=[]
+    for i in range(1,len(steps)+1):
+        try:
+            slide_images.append(tk.PhotoImage(file=str(art_dir/f'step_{i}.png')))
+        except tk.TclError:
+            slide_images.append(None)
+    slide_frame=tk.Frame(guide,bg='#edf2f3',highlightbackground='#d5e1e2',highlightthickness=1,padx=4,pady=4)
+    slide_frame.pack(fill='x')
+    slide=tk.Label(slide_frame,bg='#edf2f3',fg=ink,font=(font,12,'bold'),
+                   justify='left',wraplength=730)
+    slide.pack(anchor='center',padx=5)
+    guide_nav=ttk.Frame(guide,style='Card.TFrame')
+    guide_nav.pack(fill='x',pady=(10,3))
+    page_progress=tk.StringVar()
+    ttk.Label(guide_nav,textvariable=page_progress,style='Head.TLabel').pack(side='left',padx=(0,8))
+    slide_index=0
+    jump=[]
+    for i in range(len(steps)):
+        button=ttk.Button(guide_nav,text=str(i+1),width=3,style='Choice.TButton',
+                          command=lambda index=i:set_slide(index))
+        button.pack(side='left',padx=2)
+        jump.append(button)
+    next_button=ttk.Button(guide_nav,text='下一步 ›',style='Preview.TButton',
+                           command=lambda:set_slide(slide_index+1))
+    next_button.pack(side='right',padx=(7,0))
+    prev_button=ttk.Button(guide_nav,text='‹ 上一步',style='TButton',
+                           command=lambda:set_slide(slide_index-1))
+    prev_button.pack(side='right')
+    def set_slide(index):
+        nonlocal slide_index
+        slide_index=max(0,min(index,len(steps)-1))
+        title,desc=steps[slide_index]
+        page_progress.set(f'{slide_index+1} / {len(steps)}')
+        art=slide_images[slide_index]
+        if art is not None:
+            slide.configure(image=art,text='',height=0,width=0)
+        else:
+            slide.configure(image='',text=title+'\n\n'+desc,height=12,width=58)
+        for i,b in enumerate(jump):
+            b.configure(style='Selected.TButton' if i==slide_index else 'Choice.TButton')
+        prev_button.state(['disabled'] if slide_index==0 else ['!disabled'])
+        next_button.state(['disabled'] if slide_index==len(steps)-1 else ['!disabled'])
+    set_slide(0)
+    actions=ttk.Frame(guide,style='Card.TFrame')
+    actions.pack(fill='x',pady=(4,0))
+    ttk.Button(actions,text='开始配置',style='Main.TButton',command=lambda:tabs.select(basic)).pack(side='right')
+    ttk.Button(actions,text='高级设置',command=lambda:tabs.select(advanced_home)).pack(side='right',padx=7)
+    tk.Label(actions,text='出现重复定义？先核对来源，再去高级设置 → 来源与兼容。去重作用于整个播放集。',
+             font=(font,9),fg='#835918',bg='white',wraplength=440,justify='left',anchor='w').pack(side='left',fill='x',expand=True)
     heading(special,'搬迁保护')
     check(special,'保护内置名单，含两千年的 10 座关隘和安本纳尔的特殊通路',builtin)
     auto_check=check(special,'自动识别通路脚本及隧道、传送门、地下城等特殊键名',auto)
@@ -252,13 +383,41 @@ def run_window():
                     buildcost=pct(cost),buildtime=pct(days),deduplicate=yn(dedup),mapstarts=yn(mapstarts))
     buttons=[saver]
     busy=False
+    verified_preview=None
+    targets=[]
+    def signature():
+        # Include the launch selection and non-UI config too. Do not write config on preview.
+        raw_config=config.read_bytes() if config.exists() else b''
+        launch_path=Path(DOC,'dlc_load.json')
+        raw_launch=launch_path.read_bytes() if launch_path.exists() else b''
+        return (guard.get(),tuple(sorted(options().items())),hashlib.sha256(raw_config).hexdigest(),
+                hashlib.sha256(raw_launch).hexdigest(),active_playset() or '')
+    def invalidate_preview(*_):
+        nonlocal verified_preview
+        if verified_preview is None:
+            return
+        try:
+            if signature()==verified_preview:
+                return
+        except (ValueError,OSError):
+            pass
+        verified_preview=None
+        status.set('设置或播放集已变更，请重新预览。')
+        summary.set('上次预览已失效 · 下方报告仅供参考')
+    for setting in (mode,guard,ai,builtin,auto,manual,exclude,tier,discount,dedup,mapstarts,cost,days):
+        setting.trace_add('write',invalidate_preview)
+    def watch_launch():
+        if not busy:
+            invalidate_preview()
+        root.after(1200,watch_launch)
+    root.after(1200,watch_launch)
     def finish():
         nonlocal busy
         busy=False
         for b in buttons:
             b.state(['!disabled'])
     def run(action):
-        nonlocal busy
+        nonlocal busy,verified_preview
         import shutil
         if busy:
             return
@@ -273,15 +432,29 @@ def run_window():
             else:
                 values=options()
             preview=action=='preview'
+            if preview:
+                verified_preview=None
+                start_signature=signature()
+            elif not checking:
+                invalidate_preview()
+            if action=='build':
+                import amr_confirm
+                if verified_preview is None:
+                    status.set('请先预览，核对所有写入目标。')
+                    return
+                if not amr_confirm.ask(messagebox,DOC,targets):
+                    status.set('已取消，未写入成品或设置。')
+                    return
             if not preview and not checking:
                 policy.save_settings(config,values)
             if action=='save':
-                status.set('已保存设置，尚未生成。')
+                invalidate_preview()
+                status.set('已保存设置，请重新预览确认。')
                 return
             playset()
             tmp=tempfile.TemporaryDirectory(prefix='AMR-ui-')
             result=Path(tmp.name)/'result.json'
-            env=dict(os.environ,AMR_UI_RESULT=str(result),PYTHONUTF8='1')
+            env=dict(os.environ,AMR_GUARD='1' if guard.get() else '0',AMR_UI_RESULT=str(result),PYTHONUTF8='1')
             if preview:
                 testconfig=Path(tmp.name)/'preview.txt'
                 if config.exists():
@@ -289,6 +462,8 @@ def run_window():
                 policy.save_settings(testconfig,values)
                 env['AMR_PREVIEW_CONFIG']=str(testconfig)
             args=command(preview)
+            if action=='build':
+                args.append('--confirm-output='+amr_confirm.token(targets))
             if checking:
                 args[-1:]=['check',filepath]
             proc=subprocess.Popen(args,env=env,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0),
@@ -306,6 +481,7 @@ def run_window():
         summary.set('正在检查存档…' if checking else '正在预览…' if preview else '正在生成…')
         show('正在检查来源和搬迁规则。')
         def poll():
+            nonlocal verified_preview
             if proc.poll() is None:
                 root.after(150,poll)
                 return
@@ -324,27 +500,52 @@ def run_window():
                 data.sort(key=lambda p:(not p[1],p[0]))
                 refresh()
                 state=('请处理冲突或错误' if errors else '预览完成' if preview else '生成成功')
+                if preview and not errors:
+                    try:
+                        unchanged=signature()==start_signature
+                    except (ValueError,OSError):
+                        unchanged=False
+                    if unchanged:
+                        targets[:]=obj['targets']
+                        verified_preview=start_signature
+                        state='当前设置已通过预览'
+                    else:
+                        verified_preview=None
+                        state='预览期间设置已变更，请重新预览'
+                elif preview:
+                    verified_preview=None
+                if not preview:
+                    verified_preview=None
+                if obj.get('warnings'):
+                    state+=(' · 已提交' if obj.get('committed') else ' · 未提交')+' · '+obj['warnings'][0]
                 status.set(state)
                 summary.set(state+'    '+ '    '.join(f"{len(d['keys'])} 个奇观  ·  保护 {len(d['protected'])}  ·  重复 {len(d['duplicates'])}  ·  省份差异 {len(d['map'])}" for d in details))
                 focus=[ln for ln in obj['log'].splitlines() if ln.startswith(('!!','保护  ','去重','地图起始','未在','旧成品','来源变化','注意  ','成品 ','新增来源'))]
                 show('\n'.join(errors+focus)+'\n\n完整记录\n\n'+obj['log'])
             except Exception as err:
-                summary.set('无法读取生成结果')
-                status.set('请检查生成日志。')
-                show(str(err))
+                verified_preview=None
+                if action=='build':
+                    label='成品已提交，结果报告写入失败' if proc.returncode==21 else '提交状态不确定'
+                    summary.set(label)
+                    status.set('请先核对成品和备份，勿重复生成。')
+                    show(label+'。请检查以下目标、同名描述文件及备份，勿自动重试。'+chr(10)+chr(10).join(t[0] for t in targets)+chr(10)+str(Path(DOC)/'AMR_backups')+chr(10)+str(err))
+                else:
+                    summary.set('检查结果不可读，未执行生成')
+                    status.set('请检查临时目录权限。')
+                    show(str(err))
             finally:
                 tmp.cleanup()
                 finish()
         root.after(150,poll)
-    ttk.Label(bottom,textvariable=status,wraplength=310).pack(side='left')
-    for label,key,sty in [('生成模组','build','Main.TButton'),('预览检查','preview','TButton'),('保存设置','save','TButton')]:
+    ttk.Label(bottom,textvariable=status,wraplength=330,font=(font,10,'bold')).pack(side='left')
+    for label,key,sty in [('生成模组','build','Main.TButton'),('预览检查','preview','Preview.TButton'),('保存设置','save','TButton')]:
         b=ttk.Button(bottom,text=label,style=sty,command=lambda k=key:run(k))
         b.pack(side='right',padx=(7,0))
         buttons.append(b)
     root.protocol('WM_DELETE_WINDOW',lambda:status.set('请等待本次操作完成。') if busy else root.destroy())
     root.update_idletasks()
-    w=max(795,root.winfo_reqwidth()+4)
-    h=max(590,root.winfo_reqheight()+6)
+    w=max(920,root.winfo_reqwidth()+4)
+    h=max(660,root.winfo_reqheight()+6)
     root.minsize(w,h)
     root.geometry(f'{w}x{h}')
     root.mainloop()

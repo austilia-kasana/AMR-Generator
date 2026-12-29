@@ -107,6 +107,17 @@ class Integration(unittest.TestCase):
 
     def build(self,settings='',args=(),ok=True):
         (self.tool/'config.txt').write_text(f'game={self.doc/"game"}\n'+settings,encoding='utf-8')
+        if not args:
+            import re
+            a=subprocess.run([sys.executable,'-B',str(self.tool/'src/generate.py'),'--preview'],
+                         env=dict(os.environ,EU4_DOC_DIR=str(self.doc),PYTHONUTF8='1'),
+                         cwd=self.tool,capture_output=True,encoding='utf-8',timeout=30)
+            if a.returncode:
+                self.assertFalse(ok,a.stderr[-500:])
+                return
+            m=re.search(r'--confirm-output=[a-f0-9]{64}',a.stdout)
+            self.assertIsNotNone(m,a.stdout[-500:])
+            args=('--build',m.group())
         r=subprocess.run([sys.executable,'-B',str(self.tool/'src/generate.py'),*args],
                          env=dict(os.environ,EU4_DOC_DIR=str(self.doc),PYTHONUTF8='1'),
                          cwd=self.tool,capture_output=True,encoding='utf-8',timeout=30)
@@ -212,6 +223,37 @@ class Integration(unittest.TestCase):
         self.build('deduplicate=yes')
         self.assertEqual(len(list((self.doc/'AMR_backups').rglob('last_success'))),1)
         self.assertEqual((self.out/'common/great_projects/02_monuments.txt').read_text().strip(),'')
+
+    def test_unindented_upgrades_and_cross_file_duplicate(self):
+        hook = ''.join('    tier_%d = {\n        on_upgraded = {\nregion = { always = yes }\n        }\n    }\n' % n
+                       for n in (1, 2, 3))
+        project = '  ' + SAMPLE.rstrip()[:-1] + hook + '}\n'
+        original = project.replace('\n', '\r\n').encode('ascii')
+        source = self.gp/'00_override.txt'
+        source.write_bytes(original)
+        self.build(ok=False)
+        self.assertFalse(self.out.exists())
+        self.build('deduplicate=yes')
+        self.assertEqual(source.read_bytes(), original)
+        result = (self.out/'common/great_projects'/source.name).read_bytes()
+        self.assertIn(hook.replace('\n', '\r\n').encode('ascii'), result)
+        self.assertEqual(result.count(b'region ='), 3)
+        self.assertEqual(result.count(b'{'), result.count(b'}'))
+        self.assertEqual((self.out/'decisions/AMR_max_all_monuments.txt').read_text().count('add_great_project_tier ='), 3)
+
+    def test_same_file_conflict_even_if_shadowed(self):
+        (self.gp/'02_other.txt').write_text(SAMPLE + SAMPLE)
+        self.build('deduplicate=yes', ok=False)
+        self.assertFalse(self.out.exists())
+
+    def test_malformed_source_keeps_previous_output(self):
+        self.build()
+        marker = self.out/'prior'
+        marker.touch()
+        for invalid in (SAMPLE + '}', SAMPLE.rstrip()[:-1]):
+            (self.gp/'01_monuments.txt').write_text(invalid)
+            self.build(ok=False)
+            self.assertTrue(marker.exists())
 
     def test_total_conversion(self):
         gp=self.mods/'world/common/great_projects'

@@ -1,31 +1,24 @@
-# AMR 1.3.6 · 全奇观解锁并搬迁
+# AMR 1.3.6 P60 · Windows 候选验收版
 
-Windows 图形界面及命令行生成器。以 1.3.5 为基础。本地测试版本，适配 EU4 1.37.x。
+只供隔离评审，未发布。将压缩包完整解压到可写的新目录。不要替换旧版 EXE。工具所在目录与 EU4 模组目录不同，点击确认后仍会写入当前 EU4 用户目录。测试请用隔离副本。开始前关闭游戏和启动器，另行备份存档和现有模组，尤其不要用唯一存档做试验。
 
-先阅读[快速上手](快速上手.txt)。使用成品包时双击 AMR_Generator.exe。源码版需要 Python 3.10+ 和 Tk。Pillow 用于生成封面，缺少它时跳过封面。
+## 使用
 
-```powershell
-python -B src/amr_app.py
-python -B src/generate.py --preview
-python -B src/generate.py check "你的存档.eu4"
-python -B -m unittest discover -s src/tests -q
-```
+1. 在启动器选好播放集并启动一次游戏后退出。运行 AMR_Generator.exe，检查识别出的游戏和播放集。需要手工指定本体时参考 config.example.txt 中的配置格式，在 config.txt 中填写 game=本体目录。
+2. 默认开放普通奇观搬迁并保留内置保护。生成器按配置解锁奇观增益，提供升级决议及费用、工期选项。先预览，逐项核对来源、冲突和目标路径。生成前弹窗默认否。旧成品和相邻 .mod 文件移入 EU4 用户目录下 AMR_backups 的同一个时间戳目录。备份不包含存档。
+3. 仅启用当前播放集对应的一个 AMR 输出。切换播放集后重新预览。命令行需先 --preview，再按预览报告执行 --build --confirm-output=摘要。摘要绑定旧目标路径和内容，不能防止所有外部并发修改或输入变化。
+4. 看到“已提交”即使日志报错也不要重复生成。若状态不确定，先查看目标目录、同名 .mod、AMR_manifest.json、备份及日志。报告无法写入时，工作进程退出码 21 表示已提交，22 不能作为提交证明。没有自动重试。
 
-执行 `python -B src/generate.py --build` 会真正生成。预览只在临时目录构建，并在工具目录记录预览日志。检查存档只比较键名。另有显式 rescue 命令会改动生成的成品，请先备份。
+## 恢复
 
-## 规则
+退出游戏及启动器，先复制保留当前目录和同名 .mod。核实对应时间戳备份中的目录及描述文件成对完整，移开当前这两项，再把备份中的两项复制回用户目录的 mod 文件夹，核对播放集。不要覆盖整个 mod 目录或其他播放集。若回滚不完整，先比对两侧文件再决定如何补齐，避免用残缺备份覆盖唯一副本。没有断电恢复保证。
 
-- 默认 move=raw、aimove=yes。旧配置中的显式 aimove=no 仍然有效。后者独立于三种搬迁模式。启用后写入 common/defines/zzzz_amr_ai_move.lua，并扫描同名文件及相同参数。冲突检测不能判断游戏中最终取值。
-- 默认启用内置名单及自动识别，手动保护始终优先。自动规则关注通路脚本与具有明确分隔符的特殊键名，无法穷尽所有模组。原版运河文件原样保留。
-- 重复定义默认阻止替换。开启去重后跨文件按文件名排序保留首份，同一文件内部重复仍然阻止替换。地图省份替换仅处理 start，不会迁移存档和改写任务脚本。
-- 配置详见 [config.example.txt](config.example.txt)。源码优先使用 src/config.txt，通常配置放在工具根目录。首次使用建议在新目录运行。沿用旧 config.txt 时已有显式开关会保留。
-- 每次生成记录 AMR_manifest.json，包含版本、来源哈希、保护原因、冲突和主要设置。每次成功替换保留旧成品与 .mod 文件，位于 EU4 用户目录的 AMR_backups。恢复时退出游戏及启动器，另存当前成品后将匹配的目录与同名 .mod 一起放回 mod 目录。
-- 老版 package=yes 打包路径已经停用。安装 requirements-dev.txt 后，在 PowerShell 运行 ./build.ps1 生成 dist/AMR_Generator.exe。请勿在运行目录上直接打包。
+## 适用范围
 
-## 验证范围
+- 原有降低 AI 搬迁意愿与实验位置限制分开。实验项默认关闭，仅本次有效，可能误锁或影响第三方增益。关闭后重新生成可移除该条件，不能撤销已经产生的订单。没有保证彻底禁止 AI 搬迁或杜绝重复施工。
+- 搬迁确认框是通用提示，不读取队列。在建升级可能留在原省，建议完工再搬。绑定原址的第三方事件或附庸增益可能失效。未内置特定扩展名单。
+- 存档键名检查只读，不等于任意旧档订单体检。未自动套用旧址守卫，不删单、不退款。重复 ID、运行时动态创建项目及加载顺序冲突需单独核查。
+- 英文和已识别的中文包有测试，其他汉化、同键覆盖、多人联机及跨机器环境未全面验证。保持所有联机参与者模组一致仍不构成兼容承诺。
+- 原版无 AMR 及带 AMR 都曾在切国家、加钱、取消搬迁后出现局内重读超时。仅切国家的一次复验通过，原因仍未定位。请保留唯一存档的副本，从主菜单读入副本。未验证数百年性能。
 
-132 项自动化测试，另在隔离目录用本机素材检查了原版、风云世纪两千年 v18、安本纳尔和组合播放集。没有通过实际游戏验证 AI 行为、地图通行、决议升级回调与全部中文显示。docs 目录是此前版本的历史记录，1.3.3 的一次性决议已由 1.3.5 的可重复决议替代。
-
-## English
-
-Select your playset, launch EU4 once to the main menu, then exit the game and launcher. Run AMR_Generator.exe, preview and generate. Enable only the matching !AMR build alongside its source mods. Back up saves separately. AI relocation tuning is optional and does not guarantee a complete ban. Do not redistribute generated builds containing third-party assets.
+EXE SHA-256 cdd779de077b9c11be7361792fe38f3c7e1a2924bdd42bcce6bd23e0ac2e2b76

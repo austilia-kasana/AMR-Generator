@@ -15,6 +15,8 @@ import os
 import re
 import sys
 
+from amr_blocks import brace_close, find_blocks, is_monument
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 # ★ 2026-10-04：这个脚本从"生成器根目录"挪进了 src\（用户要求根目录只留
 #   双击能用的东西），所以"文档目录"不能再简单取上一级 —— 从 src\ 上一级
@@ -50,58 +52,22 @@ if os.name == 'nt' and not os.environ.get('WT_SESSION'):
 
 
 # ---------------------------------------------------------------- 基础工具
-def brace_close(s, i):
-    """s[i] 是 '{'，返回配对 '}' 的下标；不配对返回 -1。注释/字符串跳过。"""
-    d, n = 0, len(s)
-    while i < n:
-        c = s[i]
-        if c == '#':
-            j = s.find('\n', i)
-            if j < 0:
-                return -1
-            i = j
-        elif c == '"':
-            j = s.find('"', i + 1)
-            if j > 0:
-                i = j
-        elif c == '{':
-            d += 1
-        elif c == '}':
-            d -= 1
-            if d == 0:
-                return i
-        i += 1
-    return -1
-
-
 def top_blocks(text):
-    """所有顶层 `name = { ... }` -> [(名字, 块文本)]"""
-    out = []
-    for m in re.finditer(r'(?m)^([A-Za-z_0-9.\-]+)[ \t]*=[ \t]*\{', text):
-        q = text.index('{', m.start())
-        e = brace_close(text, q)
-        if e > q:
-            out.append((m.group(1), text[q:e + 1]))
-    return out
+    return [(key, text[bo:bc + 1]) for key, _, bo, bc in find_blocks(text) if bc > bo]
 
 
 def sub_block(b, key):
     """块 b 里第一层的 `key = { ... }` 内容（不含花括号）；没有返回 None。"""
-    for m in re.finditer(r'(?m)^\t' + re.escape(key) + r'[ \t]*=[ \t]*\{', b):
-        q = b.index('{', m.start())
-        e = brace_close(b, q)
-        if e > q:
-            return b[q:e + 1]
+    body = b[1:-1]
+    for name, _, q, e in find_blocks(body):
+        if name == key and e > q:
+            return body[q:e + 1]
     return None
 
 
 def val_of(b, key):
     m = re.search(r'(?m)^[ \t]*' + re.escape(key) + r'[ \t]*=[ \t]*(\S+)', b)
     return m.group(1) if m else None
-
-
-def is_monument(b):
-    return re.search(r'(?m)^\s*type\s*=\s*monument\s*$', b) is not None
 
 
 def enabled_mods():
@@ -424,10 +390,12 @@ def run(moddir):
         if t.count('{') != t.count('}'):
             bad_brace.append('%s  %d / %d' % (f, t.count('{'), t.count('}')))
         # 每个顶层块必须能配对
-        for m in re.finditer(r'(?m)^([A-Za-z_0-9.\-]+)[ \t]*=[ \t]*\{', t):
-            q = t.index('{', m.start())
-            if brace_close(t, q) < 0:
-                bad_block.append('%s: %s 花括号不配对' % (f, m.group(1)))
+        try:
+            for key, _, bo, bc in find_blocks(t):
+                if bc < bo:
+                    bad_block.append('%s: %s 花括号不配对' % (f, key))
+        except ValueError as err:
+            bad_block.append('%s: %s' % (f, err))
     check('每个文件的 { } 数量平衡', bad_brace)
     check('每个顶层块的花括号都能配对', bad_block)
 

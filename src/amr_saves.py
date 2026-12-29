@@ -124,15 +124,17 @@ def take_block(path, key):
     """从某个 mod 文件里把 key 那一段定义【连键名带注释】原文取出来。
     返回的是 latin-1 解出来的字符串 —— 原样写回去就是原来的字节（见下面的写文件）。"""
     try:
-        t = open(path, 'rb').read().decode('latin-1', 'replace')
+        with open(path, 'rb') as source:
+            t = source.read().decode('latin-1')
     except OSError:
         return ''
     for _n, _s, bo, bcl in find_blocks(t):
-        if _n != key:
+        if _n != key or bcl < bo:
             continue
-        # bo 是那个 { 的位置，键名在它前面那一行
-        kstart = t.rfind('\n', 0, bo) + 1
-        hstart = kstart
+        # 键名和左括号可以分行，同一行前面也可能还有另一个项目。
+        hstart = t.rfind('\n', 0, _s) + 1
+        if t[hstart:_s].strip():
+            return t[_s:bcl + 1].rstrip() + '\n'
         for _ in range(4):          # 紧挨着的注释也一起带上
             if hstart <= 0:
                 break

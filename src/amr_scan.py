@@ -11,6 +11,7 @@ import os
 import re
 import shutil
 
+from amr_blocks import strip_comment_braces
 from amr_env import (CFGDIR, DOC, HERE, TMP, VAN, WS, DIR_PREFIX, log, report,
                      write_text, is_mine, mod_root)
 from amr_script import *
@@ -171,27 +172,6 @@ def playset_slug(name):
 
 
 
-def strip_comment_braces(text):
-    """游戏把 # 注释里的 { } 也当括号，会把后面的定义整块带歪 -> 换成 ( )"""
-    out, n = [], 0
-    for ln in text.split('\n'):
-        in_str, cut = False, -1
-        for i, ch in enumerate(ln):
-            if ch == '"':
-                in_str = not in_str
-            elif ch == '#' and not in_str:
-                cut = i
-                break
-        if cut < 0:
-            out.append(ln)
-            continue
-        tail = ln[cut:]
-        if '{' in tail or '}' in tail:
-            n += tail.count('{') + tail.count('}')
-            tail = tail.replace('{', '(').replace('}', ')')
-        out.append(ln[:cut] + tail)
-    return '\n'.join(out), n
-
 def mod_replace_paths(mf):
     """读 .mod 里的 replace_path="..." 列表（相对游戏根目录、正斜杠、小写）。
 
@@ -220,11 +200,9 @@ def collect_known_keys():
         if not f.lower().endswith('.txt'):
             continue
         t = open(os.path.join(base, f), 'rb').read().decode('latin-1', 'ignore')
-        for m in re.finditer(r'(?m)^([a-zA-Z_0-9._\-]+)[ \t]*=[ \t]*\{', t):
-            j = t.index('{', m.start())
-            bc = brace_close(t, j)
+        for _, _, j, bc in find_blocks(t):
             blk = t[j:bc + 1]
-            if not re.search(r'(?m)^\s*type\s*=\s*monument\s*$', blk):
+            if not is_monument(blk):
                 continue
             depth = 0
             for ln in blk.split('\n'):

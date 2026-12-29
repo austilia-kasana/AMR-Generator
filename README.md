@@ -1,24 +1,42 @@
-# AMR 1.3.6 P60 · Windows 候选验收版
+# AMR 1.3.6.1 · 全奇观解锁并搬迁
 
-只供隔离评审，未发布。将压缩包完整解压到可写的新目录。不要替换旧版 EXE。工具所在目录与 EU4 模组目录不同，点击确认后仍会写入当前 EU4 用户目录。测试请用隔离副本。开始前关闭游戏和启动器，另行备份存档和现有模组，尤其不要用唯一存档做试验。
+适用于 Windows 上的 EU4 1.37 系列。生成器按当前播放集制作本地兼容模组。第一次使用请看随包的《快速上手.txt》。覆盖确认框会列出最终路径，请逐个核对。
 
-## 使用
+## 常用设置
 
-1. 在启动器选好播放集并启动一次游戏后退出。运行 AMR_Generator.exe，检查识别出的游戏和播放集。需要手工指定本体时参考 config.example.txt 中的配置格式，在 config.txt 中填写 game=本体目录。
-2. 默认开放普通奇观搬迁并保留内置保护。生成器按配置解锁奇观增益，提供升级决议及费用、工期选项。先预览，逐项核对来源、冲突和目标路径。生成前弹窗默认否。旧成品和相邻 .mod 文件移入 EU4 用户目录下 AMR_backups 的同一个时间戳目录。备份不包含存档。
-3. 仅启用当前播放集对应的一个 AMR 输出。切换播放集后重新预览。命令行需先 --preview，再按预览报告执行 --build --confirm-output=摘要。摘要绑定旧目标路径和内容，不能防止所有外部并发修改或输入变化。
-4. 看到“已提交”即使日志报错也不要重复生成。若状态不确定，先查看目标目录、同名 .mod、AMR_manifest.json、备份及日志。报告无法写入时，工作进程退出码 21 表示已提交，22 不能作为提交证明。没有自动重试。
+默认开放普通奇观搬迁、保护特殊项目、降低 AI 搬迁倾向，提供一键三级决议。费用与时间填写减免百分比，填 90 表示保留约一成。手动配置请参考 config.example.txt。在「高级设置」中检查特殊保护、来源和存档键名。
 
-## 恢复
+- 搬迁前请等升级完工。提示是静态提醒，无法识别隐藏队列。旧省可能继续施工，第三方事件或附庸增益可能绑定原省。
+- 实验性 AI 异地限制与降低倾向独立，可能误锁或改变增益判定。重启工具恢复关闭，已生成的成品需关闭后重新生成。两项都无法保证杜绝重复施工。
+- 存档检查只读，仅比较可识别的奇观键名。工具不修复旧订单、不退款。重复定义默认停止。动态奇观、特殊汉化和同名覆盖需自行核查。联机及数百年长局未充分验证。
+- 曾在切换国家、加钱和取消搬迁后遇到局内重读超时，原版也有记录。原因未确定。请保留原档，回主菜单读取副本。
 
-退出游戏及启动器，先复制保留当前目录和同名 .mod。核实对应时间戳备份中的目录及描述文件成对完整，移开当前这两项，再把备份中的两项复制回用户目录的 mod 文件夹，核对播放集。不要覆盖整个 mod 目录或其他播放集。若回滚不完整，先比对两侧文件再决定如何补齐，避免用残缺备份覆盖唯一副本。没有断电恢复保证。
+## 确认与恢复
 
-## 适用范围
+预览后修改选项要重新预览。保存相同设置可保留预览。生成时会复核输入和目标，请在操作期间关闭游戏及启动器，避免同时更新模组。工具目录独立，输出路径仍由当前 EU4 用户目录决定。
 
-- 原有降低 AI 搬迁意愿与实验位置限制分开。实验项默认关闭，仅本次有效，可能误锁或影响第三方增益。关闭后重新生成可移除该条件，不能撤销已经产生的订单。没有保证彻底禁止 AI 搬迁或杜绝重复施工。
-- 搬迁确认框是通用提示，不读取队列。在建升级可能留在原省，建议完工再搬。绑定原址的第三方事件或附庸增益可能失效。未内置特定扩展名单。
-- 存档键名检查只读，不等于任意旧档订单体检。未自动套用旧址守卫，不删单、不退款。重复 ID、运行时动态创建项目及加载顺序冲突需单独核查。
-- 英文和已识别的中文包有测试，其他汉化、同键覆盖、多人联机及跨机器环境未全面验证。保持所有联机参与者模组一致仍不构成兼容承诺。
-- 原版无 AMR 及带 AMR 都曾在切国家、加钱、取消搬迁后出现局内重读超时。仅切国家的一次复验通过，原因仍未定位。请保留唯一存档的副本，从主菜单读入副本。未验证数百年性能。
+如已显示提交成功，即使日志写入失败也请先检查成品。结果不明时核对 mod 下的成品目录、同名 .mod、AMR_manifest.json 和 AMR_backups。不要直接重试。
 
-EXE SHA-256 cdd779de077b9c11be7361792fe38f3c7e1a2924bdd42bcce6bd23e0ac2e2b76
+恢复时先退出游戏和启动器。另存现有成品目录和相邻 .mod，核对 AMR_backups 下同一时间戳备份是否完整。移开对应的两项，再将备份中的两项复制回 mod，检查启动器选择。勿替换整个 mod 文件夹。备份不包含存档。断电或外部程序同时写入时无法保证自动恢复。
+
+## 命令行与源码
+
+在 PowerShell 中运行以下命令，先查看预览，再将最后一行的占位文字替换为报告中的 64 位摘要。窗口程序可通过管道读取输出。
+
+```powershell
+.\AMR_Generator.exe --help | Out-Host
+.\AMR_Generator.exe --preview | Out-Host
+.\AMR_Generator.exe --build --confirm-output=替换为预览摘要 | Out-Host
+```
+
+摘要核对本体路径、读取的奇观文件、配置、启动记录、模组描述及生成内容和旧目标。来源记录中的生成时间不参与新成品摘要。输入改变后请重新预览。请勿公开含本机路径的原始日志。
+
+源码包使用 Windows Python 3.14。安装 requirements-dev.txt 的依赖后运行 build.ps1，测试通过后在 dist 生成程序。
+
+## English quick start
+
+Back up your saves. Launch the selected playset once, then close EU4 and the launcher. Extract the archive to a writable folder and run AMR_Generator.exe. Preview the sources and check the destination before confirming. Enable only the matching !AMR entry at the top of your playset. Regenerate after changing mods.
+
+Finish upgrades before moving monuments. The warning cannot inspect queues. Reduced AI relocation desire does not prevent all moves. The separate experimental restriction resets on restart. Regenerate with it off to remove the restriction. Save checks are read-only. For recovery, restore the matching folder and .mod together from AMR_backups with the game and launcher closed. Saves are separate.
+
+EXE SHA-256  f9b57043ba37e3c2af2b8cba053604cd5f160fdc125209ddc466d236713f1fb1

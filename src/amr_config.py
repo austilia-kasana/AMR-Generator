@@ -243,23 +243,19 @@ _CFG_KEYS = ('version', 'generic', 'only', 'package', 'multi', 'single', 'nostar
              'keepunmovable', 'maxtierdec', 'autoprotect', 'protect', 'excludeauto', 'deduplicate', 'mapstarts')
 
 
-def _cfg_pct(v, dflt):
-    """'90' / '90%' -> '90'；'no' / '' -> 不减免。
-
-    顺手挡掉越界和负数：只接受 0~100（100 = 完全免费）。"""
-    s = v.strip().strip('"').rstrip('%').strip()
+def _cfg_pct(v, key):
+    """空值与关闭别名表示零减免。先去引号和百分号，再检查数值范围。"""
+    from decimal import Decimal
+    s = v.strip()
+    if len(s) >= 2 and s[0] == s[-1] == '"':
+        s = s[1:-1].strip()
     if s.lower() in ('', 'no', 'off', 'false', 'keep'):
         return '0'
-    try:
-        n = float(s)
-    except ValueError:
-        return dflt
-    if n < 0:
-        n = 0.0
-    if n > 100:
-        n = 100.0
-    # 整数就写成整数，免得 config.txt 里出现 "90.0" 这种怪东西
-    return str(int(n)) if n == int(n) else str(n)
+    s = s.removesuffix('%').strip()
+    if not re.fullmatch(r'[+]?(?:[0-9]+(?:[.][0-9]*)?|[.][0-9]+)', s) or not 0 <= Decimal(s) <= 100:
+        raise ValueError('config.txt 中 '+key+' 应为 0 到 100、空值或 no，收到 '+repr(v))
+    n = float(s)
+    return str(int(n)) if n.is_integer() else str(n)
 
 
 _cfgfile = _cfg_path()
@@ -273,6 +269,13 @@ if _cfgfile:
         _v = _v.split('#',1)[0].strip() if _k not in ('version',) else _v
         if _k not in _CFG_KEYS:
             continue            # 注释行 / 空行 / 不认识的键，一律忽略
+        if _k == 'hiddenbonus' and len(_v) >= 2 and _v[0] == _v[-1] == '"':
+            _v = _v[1:-1].strip()
+        if _k in ('upgcost','upgtime') and not re.fullmatch(r'-?\d+(?:\.\d+)?',_v.strip('"')):
+            raise ValueError(_k+' 必须是数字')
+        _extra={'aimove':('zero',),'hiddenbonus':('agp','add_great_project','keep','all'),'upgdec':('force',)}
+        if _k in ('generic','package','multi','single','nostart','hiddenbonus','aimove','keepunmovable','maxtierdec','strictbuild','probe','badstart','upgdec') and _v.lower() not in ('yes','no','1','0','true','false','on','off')+_extra.get(_k,()):
+            raise ValueError('config.txt 中 '+_k+' 应为 yes 或 no，收到 '+repr(_v))
         _CFG_SET.append(_k)
         if _k == 'version':
             SUPPORTED = _v.strip().strip('"')
@@ -308,9 +311,9 @@ if _cfgfile:
         elif _k == 'strictbuild':
             MAKE_STRICTBUILD = not _v.strip().lower() in ('no', '0', 'false', 'off')
         elif _k == 'buildcost':
-            MAKE_BUILDCOST = _cfg_pct(_v, MAKE_BUILDCOST)
+            MAKE_BUILDCOST = _cfg_pct(_v, _k)
         elif _k == 'buildtime':
-            MAKE_BUILDTIME = _cfg_pct(_v, MAKE_BUILDTIME)
+            MAKE_BUILDTIME = _cfg_pct(_v, _k)
         elif _k == 'move':
             _mv = _v.strip().lower().strip('"')
             if _mv in ('keep', 'source', 'original', 'nochange', 'lockuse'):

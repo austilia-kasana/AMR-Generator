@@ -1,6 +1,10 @@
 """AMR 命令行入口。双击版入口见 amr_app.py。
 默认构建当前播放集。--preview 在临时目录校验；check / rescue 转交存档工具。
 """
+import sys
+if __name__=='__main__':
+    from amr_app import cli
+    sys.exit(cli())
 import os, re, sys, json, shutil, collections, glob, time
 
 # 不要在生成器文件夹里留 __pycache__（跑源码版时会 import 下面的 amr_*.py）。
@@ -120,6 +124,8 @@ _stage = tempfile.TemporaryDirectory(prefix='AMR-stage-', dir=None if PREVIEW el
 atexit.register(_stage.cleanup)
 TMP = _stage.name
 _ready = []
+_watched={}
+
 _issues = []
 _details = []
 log('AMR '+TOOL_VERSION+(' · 预览，不写入游戏目录' if PREVIEW else ' · 生成'))
@@ -148,8 +154,8 @@ if MAKE_HIDDENBONUS in ('no', 'yes'):
 log('===== 运行环境 =====')
 log('  用户目录 : %s' % DOC)
 log('  小开关   : %s' % (
-    'config.txt（%d 项，读的是 %s）' % (len(_CFG_SET), _cfgfile) if _CFG_SET
-    else '脚本顶部那一块的默认值（没读 config.txt）'))
+    'config.txt（%d 项，读的是 %s）' % (len(_CFG_SET), _cfgfile) if _cfgfile
+    else '使用内置默认设置（没有 config.txt）'))
 # 把最重要的几项【实际生效值】直接打出来：不然出问题时根本看不出来开关有没有生效。
 log('  生效值   : hiddenbonus=%s   nostart=%s   lockopen=%s   multi=%s   generic=%s   move=%s   aimove=%s'
     % (MAKE_HIDDENBONUS,
@@ -163,10 +169,10 @@ log('  游戏本体 : %s' % (VAN or '【没找到，将不使用游戏本体文�
 log('  创意工坊 : %s' % (WS or '【没找到，将只使用绝对路径的 mod】'))
 
 try:
-    enabled = json.load(open(os.path.join(DOC, 'dlc_load.json'), encoding='utf-8'))['enabled_mods']
+    enabled = json.load(open(os.path.join(DOC, 'dlc_load.json'), encoding='utf-8-sig'))['enabled_mods']
 except Exception as exc:
     log('!! 读不到 dlc_load.json（%r），请确认本脚本放在 Europa Universalis IV 用户目录下' % (exc,))
-    raise SystemExit(1)
+    raise ValueError('无法读取 dlc_load.json，请检查启动器配置') from exc
 log('  已启用 mod: %d 个' % len(enabled))
 # 这份列表来自 dlc_load.json —— 它是【上次启动游戏时】写下的。
 # 切了播放集但没先启动一次游戏的话，这里拿到的还是上一次的列表，素材就取错了。
@@ -448,8 +454,8 @@ if MAKE_GENERIC and VANILLA01 and os.path.isfile(VANILLA01):
                          files=['01_monuments.txt'],
                          note='只含游戏本体自带的奇观，不含任何其他 mod 的内容，不依赖任何 mod'))
 elif not MAKE_GENERIC:
-    log('（未生成「原版奇观版」：需要的话源码版把顶部 MAKE_GENERIC 改成 True、'
-        'exe 版在 config.txt 里写 generic=yes，再跑一次）')
+    log('（未生成「原版奇观版」：需要时'
+        '在 config.txt 里写 generic=yes，再跑一次）')
 else:
     log('!! 没找到游戏本体的 01_monuments.txt，跳过「原版奇观版」')
 
@@ -458,20 +464,7 @@ SNAP_NAME = 'AMR_本次来源.txt'
 
 
 def _pair_lines(cn, en, indent='  '):
-    """把中文几行和英文几行按句配对（一句中文、紧跟一句英文）。
-
-    说明文本里的这些"覆盖范围"备注是动态拼出来的，没法在模板里逐句翻译，
-    只好在这里配对；行数不一致时，多出来的行整体接在后面。"""
-    a = [x for x in cn.split('\n') if x.strip()]
-    b = [x for x in en.split('\n') if x.strip()]
-    out = []
-    for i, x in enumerate(a):
-        out.append(x)
-        if i < len(b):
-            out.append(indent + b[i].strip())
-    out.extend(b[len(a):])
-    return '\n'.join(out)
-
+    return cn.strip()+'\n\n'+en.strip()
 
 # ---------------------------------------------------------------- 改地图的 mod
 # 奇观靠 start = <省份号> 定位。改了地图的 mod 如果也带奇观，它写的是【新地图】
@@ -498,6 +491,10 @@ for V in VARIANTS:
     _info,_conflicts = amr_release.prepare(V,_input,_map_starts if V['key']=='full' else [],
                                             MAP_STARTS, DEDUPLICATE, log)
     _info.update(folder=V['folder'],playset=PLAYSET,ai=MAKE_AI_MOVE,move=MAKE_MOVE)
+    for file,(_,digest) in _info['sources'].items():
+        fp=Path(V['sources'][file][0]).resolve()
+        if not fp.is_relative_to(Path(TMP).resolve()):
+            _watched[str(fp)]=digest
     _details.append(_info)
     if _conflicts:
         _issues.append('存在重复定义，请核对预览后选择去重：'+'、'.join(_conflicts[:6]))
@@ -1065,8 +1062,8 @@ for V in VARIANTS:
     _cn=any(os.path.basename(str(item)).lower()=='ugc_2976470733.mod' for item in enabled)
     _write_warning(OUT,_cn)
     _guarded=_apply_guard(Path(OUT)/'common/great_projects') if _active else 0
-    _info['candidate']={'build':'P60','ai_guard':_active,'guarded':_guarded,'warning':'zh' if _cn else 'en','save_protection':False}
-    log('P60  通用搬迁提示已加入，实验 AI 限制 %d 项，不处理旧订单。' % _guarded)
+    _info['candidate']={'build':'1.3.6.1','ai_guard':_active,'guarded':_guarded,'warning':'zh' if _cn else 'en','save_protection':False}
+    log('1.3.6.1  通用搬迁提示已加入，实验 AI 限制 %d 项，不处理旧订单。' % _guarded)
     _info['total']=total
     if V['key']=='full':
         for _unused in _info['unused']:
@@ -1080,18 +1077,24 @@ for V in VARIANTS:
 
 for _issue in _issues:
     log('!! '+_issue)
+def _binding():
+    for name,expected in _watched.items():
+        if amr_confirm.fingerprint_file(Path(name))!=expected:
+            raise RuntimeError('来源文件有变化，请重新预览：'+name)
+    return amr_confirm.binding(DOC,_ready,_cfgfile,enabled,VAN,WS,_watched,os.getenv('AMR_GUARD')=='1')
 _targets=amr_confirm.plan(DOC,_ready) if _ready else []
+_approval=amr_confirm.token(_targets,_binding()) if _targets else ''
 if _issues:
     log('校验未通过，未更换任何成品。')
 elif PREVIEW:
     for _path,_exists in _targets:
         log(('替换已有  ' if _exists else '新建  ')+_path)
-    log('确认上述目标后使用 --build --confirm-output='+amr_confirm.token(_targets))
+    log('确认上述目标后使用 --build --confirm-output='+_approval)
     log('预览完成，未更换任何成品。')
 else:
-    if not _targets or _confirm!=amr_confirm.token(_targets):
-        raise RuntimeError('目标或覆盖状态与预览不一致，未替换成品')
-    _backup=amr_confirm.publish(DOC,_ready,_confirm,amr_release.publish)
+    if not _targets or _confirm!=_approval:
+        raise RuntimeError('输入、设置或目标与预览不一致，请重新预览，未替换成品')
+    _backup=amr_confirm.publish(DOC,_ready,_confirm,amr_release.publish,_binding)
     if _backup:
         log('旧成品备份  '+str(_backup))
     log('生成成功。请在启动器里只启用对应播放集的一份 !AMR 成品。')

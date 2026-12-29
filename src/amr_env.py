@@ -46,7 +46,7 @@ else:
 
 def _cfg_path():
     """用户在 config.txt 里写的开关/路径。优先取 exe（或脚本）旁边那份。"""
-    if os.environ.get('AMR_PREVIEW_CONFIG') and '--preview' in sys.argv:
+    if os.environ.get('AMR_PREVIEW_CONFIG') and ('--preview' in sys.argv or ('--build' in sys.argv and os.getenv('AMR_UI_RESULT'))):
         return os.environ['AMR_PREVIEW_CONFIG']
     for c in (os.path.join(CFGDIR, 'config.txt'), os.path.join(HERE, 'config.txt')):
         if os.path.isfile(c):

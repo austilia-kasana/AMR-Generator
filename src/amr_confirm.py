@@ -19,14 +19,25 @@ def fingerprint(path):
     visit(path)
     return h.hexdigest()
 
-def publish(doc,ready,confirmed,commit):
+def fingerprint_file(p):
+    return hashlib.sha256(p.read_bytes()).hexdigest()
+
+def binding(doc,ready,config,enabled,game,ws,sources,guard):
+    def digest(p):
+        return hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else None
+    doc=Path(doc)
+    return dict(sources=sorted(sources.items()),game=str(game),workshop=str(ws),guard=guard,config=digest(Path(config)) if config else None,
+                launch=digest(doc/'dlc_load.json'),descriptors=[(n,digest(doc/n)) for n in enabled],
+                artifacts=[(f.name,[(child.name,fingerprint(child)) for child in sorted(f.iterdir()) if child.name!='AMR_本次来源.txt'],fingerprint(f.with_name(f.name+'.mod'))) for f in ready])
+
+def publish(doc,ready,confirmed,commit,inputs):
     import msvcrt
     lock=Path(doc)/'.amr-publish.lock'
     check(lock)
     with lock.open('a+b') as f:
         f.seek(0)
         msvcrt.locking(f.fileno(),msvcrt.LK_NBLCK,1)
-        if token(plan(doc,ready))!=confirmed:raise RuntimeError('成品已变动，请重新预览')
+        if token(plan(doc,ready),inputs())!=confirmed:raise RuntimeError('成品已变动，请重新预览')
         return commit(doc,ready)
 
 def plan(doc,stages):
@@ -40,8 +51,8 @@ def plan(doc,stages):
     if not items:raise RuntimeError('没有可生成的目标')
     return items
 
-def token(items):
-    return hashlib.sha256(json.dumps(items,ensure_ascii=True).encode()).hexdigest()
+def token(items,inputs):
+    return hashlib.sha256(json.dumps([items,inputs],ensure_ascii=True).encode()).hexdigest()
 
 def ask(box,doc,items):
     if not items or plan(doc,[Path(row[0]) for row in items[::2]])!=items:

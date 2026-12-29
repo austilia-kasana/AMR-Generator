@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 import tempfile
 
-VERSION = '1.3.6'
+VERSION = '1.3.6.1'
 PASS_NAMES = dict(zip("mng_shanhaiguan me_mng_jiayuguan me_mng_tongguan me_mng_juyongpass me_mng_yanmenpass me_mng_zijingguan me_mng_niangzipass me_mng_jianmenpass me_mng_wuyangpass me_mng_meiguan".split(),
                        "山海关 嘉峪关 潼关 居庸关 雁门关 紫荆关 娘子关 剑门关 武阳关 梅关".split()))
 PASSES = frozenset(PASS_NAMES)
